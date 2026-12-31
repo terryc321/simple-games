@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Apex Drift — 2D Top-Down Racer</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --panel: #181a1f;
+      --border: #2c313c;
+      --cyan: #44eeff;
+      --cyan-glow: rgba(68, 238, 255, 0.45);
+      --green: #4ade80;
+      --red: #ff5555;
+      --amber: #facc15;
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: #eee;
+      font: 13px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    #app {
+      width: 100vw;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    #hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      z-index: 10;
+    }
+
+    .group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+    }
+
+    .stat span { color: #7d8590; margin-right: 5px; font-size: 11px; }
+    .stat strong { color: var(--cyan); font-size: 14px; text-shadow: 0 0 8px rgba(68,238,255,0.3); }
+    .stat strong.pb { color: var(--green); }
+    .stat strong.warn { color: var(--amber); }
+
+    select, button {
+      background: #22262e;
+      color: #e6edf3;
+      border: 1px solid #3c4350;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font: inherit;
+      cursor: pointer;
+    }
+    select:hover, button:hover { border-color: var(--cyan); color: var(--cyan); }
+    label.chk { display: flex; align-items: center; gap: 5px; color: #c9d1d9; cursor: pointer; }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #overlay {
+      position: absolute;
+      left: 14px;
+      bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(24, 26, 31, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    .sec-row { display: flex; gap: 10px; font-size: 12px; }
+    .sec { color: #8b949e; }
+    .sec b { color: #e6edf3; margin-left: 3px; }
+    .sec b.best { color: var(--green); }
+
+    #board {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      background: rgba(24, 26, 31, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      min-width: 170px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+      font-size: 12px;
+    }
+    #board .title { color: #7d8590; font-size: 11px; margin-bottom: 4px; letter-spacing: 0.05em; }
+    #board ol { margin: 0; padding-left: 18px; color: #c9d1d9; }
+    #board li { margin: 1px 0; }
+    #board li.first { color: var(--cyan); }
+
+    #banner {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(24, 26, 31, 0.9);
+      border: 1px solid var(--cyan);
+      box-shadow: 0 0 18px rgba(68, 238, 255, 0.25);
+      padding: 6px 14px;
+      border-radius: 6px;
+      color: var(--cyan);
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 720px) {
+      #board { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div class="group">
+      <select id="trackSel" title="Select Track Level">
+        <option value="0">L1: Fast Oval</option>
+        <option value="1">L2: Club Circuit</option>
+        <option value="2">L3: Grand Prix</option>
+      </select>
+      <select id="aiSel" title="Opponent Cars">
+        <option value="0">0 AI</option>
+        <option value="1">1 AI</option>
+        <option value="3" selected>3 AI</option>
+        <option value="5">5 AI</option>
+        <option value="10">10 AI</option>
+        <option value="50">50 AI</option>
+        <option value="100">100 AI</option>
+        <option value="200">200 AI</option>
+        <option value="400">400 AI</option>
+        <option value="5000">5000 AI</option>
+        <option value="50000">50 K AI</option>
+
+
+
+
+
+      </select>
+      <label class="chk"><input id="practiceChk" type="checkbox" /> Practice Lap</label>
+      <button id="restartBtn" type="button">Restart</button>
+      <button id="fsBtn" type="button">Fullscreen</button>
+    </div>
+
+    <div class="group">
+      <div class="stat"><span>LAP</span><strong id="lapEl">1/3</strong></div>
+      <div class="stat"><span>POS</span><strong id="posEl">1/4</strong></div>
+      <div class="stat"><span>TIME</span><strong id="timeEl">0.00s</strong></div>
+      <div class="stat"><span>BEST</span><strong id="bestEl" class="pb">--</strong></div>
+      <div class="stat"><span>SPD</span><strong id="spdEl">0</strong></div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="banner">PRESS W / UP / ARROWS TO START — ESC TO RESTART</div>
+    <div id="overlay">
+      <div class="sec-row">
+        <span class="sec">S1 <b id="s1El">--</b></span>
+        <span class="sec">S2 <b id="s2El">--</b></span>
+        <span class="sec">S3 <b id="s3El">--</b></span>
+      </div>
+      <div class="sec-row">
+        <span class="sec">PB S1 <b id="ps1El" class="best">--</b></span>
+        <span class="sec">PB S2 <b id="ps2El" class="best">--</b></span>
+        <span class="sec">PB S3 <b id="ps3El" class="best">--</b></span>
+      </div>
+    </div>
+    <div id="board">
+      <div class="title" id="boardTitle">TOP LAPS — L1</div>
+      <ol id="boardList"></ol>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+const stage = document.getElementById('stage');
+
+const trackSel = document.getElementById('trackSel');
+const aiSel = document.getElementById('aiSel');
+const practiceChk = document.getElementById('practiceChk');
+const bannerEl = document.getElementById('banner');
+const lapEl = document.getElementById('lapEl');
+const posEl = document.getElementById('posEl');
+const timeEl = document.getElementById('timeEl');
+const bestEl = document.getElementById('bestEl');
+const spdEl = document.getElementById('spdEl');
+const sEls = [document.getElementById('s1El'), document.getElementById('s2El'), document.getElementById('s3El')];
+const psEls = [document.getElementById('ps1El'), document.getElementById('ps2El'), document.getElementById('ps3El')];
+const boardTitle = document.getElementById('boardTitle');
+const boardList = document.getElementById('boardList');
+const fsBtn = document.getElementById('fsBtn');
+
+const TOTAL_LAPS = 3;
+const AI_COLORS = ['#ff5555', '#facc15', '#a855f7', '#4ade80', '#fb923c'];
+
+// 3 progressively longer & more complex tracks (control points for Catmull-Rom spline)
+const TRACK_DEFS = [
+  {
+    id: 'L1',
+    name: 'L1: Fast Oval',
+    width: 155,
+    pts: [
+      [-550, 260], [0, 260], [550, 260],
+      [780, 120], [760, -160], [520, -280],
+      [120, -220], [-200, -300], [-560, -260],
+      [-790, -100], [-770, 140]
+    ]
+  },
+  {
+    id: 'L2',
+    name: 'L2: Club Circuit',
+    width: 145,
+    pts: [
+      [-650, 340], [0, 340], [650, 340],
+      [960, 220], [980, -40], [720, -220],
+      [420, -120], [260, -380], [-40, -460],
+      [-340, -320], [-260, -80], [-620, -160],
+      [-920, -40], [-950, 220]
+    ]
+  },
+  {
+    id: 'L3',
+    name: 'L3: Grand Prix',
+    width: 140,
+    pts: [
+      [-800, 460], [0, 460], [820, 460],
+      [1220, 340], [1280, 40], [980, -180],
+      [1140, -480], [780, -680], [420, -520],
+      [260, -220], [-60, -180], [-220, -560],
+      [-620, -680], [-960, -440], [-760, -140],
+      [-1120, -40], [-1260, 240], [-1080, 430]
+    ]
+  }
+];
+
+function buildSpline(ctrl, samplesPerSeg = 22) {
+  const pts = [];
+  const n = ctrl.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i - 1 + n) % n];
+    const p1 = ctrl[i];
+    const p2 = ctrl[(i + 1) % n];
+    const p3 = ctrl[(i + 2) % n];
+    for (let s = 0; s < samplesPerSeg; s++) {
+      const t = s / samplesPerSeg;
+      const t2 = t * t, t3 = t2 * t;
+      const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      pts.push({ x, y });
+    }
+  }
+  // Compute cumulative arc length and bounds
+  let totalLen = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    a.dx = b.x - a.x; a.dy = b.y - a.y;
+    a.ang = Math.atan2(a.dy, a.dx);
+    a.len = Math.hypot(a.dx, a.dy);
+    a.dist = totalLen;
+    totalLen += a.len;
+    if (a.x < minX) minX = a.x;
+    if (a.x > maxX) maxX = a.x;
+    if (a.y < minY) minY = a.y;
+    if (a.y > maxY) maxY = a.y;
+  }
+  return { pts, totalLen, bounds: { minX, maxX, minY, maxY } };
+}
+
+let trackIdx = 0;
+let track = null;
+let keys = { up: false, down: false, left: false, right: false };
+let started = false;
+let practiceMode = false;
+let practiceDone = false;
+let raceFinished = false;
+let lastFrame = 0;
+let cars = [];
+let player = null;
+let cam = { x: 0, y: 0 };
+
+// Timing & sectors
+let lapStart = 0;
+let sectorStart = 0;
+let curSector = 0; // 0, 1, 2
+let sectorTimes = [null, null, null];
+let bestSectors = [null, null, null];
+let bestLap = null;
+
+function storeKey(suffix) { return `apex_drift_${TRACK_DEFS[trackIdx].id}_${suffix}_v1`; }
+function loadScores() { return JSON.parse(localStorage.getItem(storeKey('laps')) || '[]'); }
+function saveScore(t) {
+  let list = loadScores();
+  list.push(t);
+  list.sort((a, b) => a - b);
+  list = list.slice(0, 5);
+  localStorage.setItem(storeKey('laps'), JSON.stringify(list));
+  renderBoard();
+}
+function loadBestSectors() { return JSON.parse(localStorage.getItem(storeKey('sec')) || '[null,null,null]'); }
+function saveBestSectors() { localStorage.setItem(storeKey('sec'), JSON.stringify(bestSectors)); }
+
+function fmt(sec) { return sec == null ? '--' : sec.toFixed(2) + 's'; }
+
+function renderBoard() {
+  boardTitle.textContent = `TOP LAPS — ${TRACK_DEFS[trackIdx].id}`;
+  const list = loadScores();
+  boardList.innerHTML = list.length
+    ? list.map((t, i) => `<li class="${i === 0 ? 'first' : ''}">${t.toFixed(2)}s</li>`).join('')
+    : '<li>No laps yet</li>';
+  bestLap = list.length ? list[0] : null;
+  bestEl.textContent = fmt(bestLap);
+}
+
+function renderSectors() {
+  for (let i = 0; i < 3; i++) {
+    sEls[i].textContent = fmt(sectorTimes[i]);
+    sEls[i].classList.toggle('best', sectorTimes[i] != null && bestSectors[i] != null && sectorTimes[i] <= bestSectors[i]);
+    psEls[i].textContent = fmt(bestSectors[i]);
+  }
+}
+
+function nearestTrackPoint(x, y, hintIdx = -1) {
+  const pts = track.pts, n = pts.length;
+  let bestI = 0, bestD2 = Infinity;
+  if (hintIdx >= 0) {
+    // Fast local search window
+    for (let off = -20; off <= 20; off++) {
+      const i = (hintIdx + off + n) % n;
+      const dx = x - pts[i].x, dy = y - pts[i].y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+    }
+    if (bestD2 < (track.width * 1.4) ** 2) return { i: bestI, d: Math.sqrt(bestD2) };
+  }
+  for (let i = 0; i < n; i++) {
+    const dx = x - pts[i].x, dy = y - pts[i].y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+  }
+  return { i: bestI, d: Math.sqrt(bestD2) };
+}
+
+function createCar(isPlayer, gridSlot, color) {
+  const n = track.pts.length;
+  const idx = (n - 4 - gridSlot * 3 + n) % n;
+  const pt = track.pts[idx];
+  const nx = -Math.sin(pt.ang), ny = Math.cos(pt.ang);
+  const lateral = gridSlot % 2 === 0 ? -24 : 24;
+  return {
+    isPlayer,
+    color,
+    x: pt.x + nx * lateral,
+    y: pt.y + ny * lateral,
+    ang: pt.ang,
+    speed: 0,
+    vx: 0,
+    vy: 0,
+    wheel: 0, // steering wheel angle (-1 to 1)
+    trackIdx: idx,
+    lap: 1,
+    sector: 0,
+    progress: -gridSlot * 0.01,
+    offTrack: false,
+    aiTargetSpeed: isPlayer ? 0 : 410 + (gridSlot % 3) * 35 + Math.random() * 25,
+    aiLane: lateral
+  };
+}
+
+function setupRace() {
+  trackIdx = Number(trackSel.value);
+  const def = TRACK_DEFS[trackIdx];
+  const sp = buildSpline(def.pts);
+  track = { ...def, ...sp };
+
+  practiceMode = practiceChk.checked;
+  practiceDone = false;
+  raceFinished = false;
+  started = false;
+  sectorTimes = [null, null, null];
+  bestSectors = loadBestSectors();
+  curSector = 0;
+  lapStart = 0;
+  sectorStart = 0;
+
+  cars = [];
+  const aiCount = practiceMode ? 0 : Number(aiSel.value);
+  for (let i = 0; i < aiCount; i++) {
+    cars.push(createCar(false, i, AI_COLORS[i % AI_COLORS.length]));
+  }
+  player = createCar(true, aiCount, '#44eeff');
+  cars.push(player);
+
+  cam.x = player.x;
+  cam.y = player.y;
+
+  bannerEl.textContent = practiceMode
+    ? 'PRACTICE LAP — PRESS W / UP / ARROWS TO BEGIN'
+    : 'PRESS W / UP / ARROWS TO START — ESC TO RESTART';
+  bannerEl.style.display = 'block';
+  renderBoard();
+  renderSectors();
+  updateHud(0);
+}
+
+function updateHud(now) {
+  const totalLaps = practiceMode ? 1 : TOTAL_LAPS;
+  lapEl.textContent = practiceMode ? 'PRAC' : `${Math.min(player.lap, totalLaps)}/${totalLaps}`;
+  const ranked = [...cars].sort((a, b) => b.progress - a.progress);
+  const pos = ranked.indexOf(player) + 1;
+  posEl.textContent = `${pos}/${cars.length}`;
+  const elapsed = started && !raceFinished ? (now - lapStart) / 1000 : 0;
+  timeEl.textContent = elapsed.toFixed(2) + 's';
+  spdEl.textContent = Math.round(Math.abs(player.speed) * 0.36);
+}
+
+function updatePhysics(dt, now) {
+  const halfW = track.width * 0.5;
+
+  for (const car of cars) {
+    if (car.isPlayer) {
+      if (!started || raceFinished) {
+        car.speed *= 0.92;
+        continue;
+      }
+      const accel = 520, brake = 680, maxFwd = car.offTrack ? 290 : 620, maxRev = -180;
+      if (keys.up) car.speed += accel * dt;
+      else if (keys.down) car.speed -= (car.speed > 0 ? brake : accel * 0.55) * dt;
+      else car.speed *= Math.pow(0.45, dt);
+
+      car.speed = Math.max(maxRev, Math.min(maxFwd, car.speed));
+
+      // Progressive steering wheel (holding winds further, releasing centers)
+      const steerDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      if (steerDir !== 0) {
+        car.wheel = Math.max(-1, Math.min(1, car.wheel + steerDir * 3.8 * dt));
+      } else {
+        car.wheel *= Math.pow(0.015, dt);
+        if (Math.abs(car.wheel) < 0.01) car.wheel = 0;
+      }
+
+      // Speed-sensitive steering: faster speed => wider turn radius
+      const speedAbs = Math.abs(car.speed);
+      const speedFactor = 1 / (1 + speedAbs / 340);
+      const minMove = Math.min(1, speedAbs / 80);
+      const reverseSign = car.speed >= 0 ? 1 : -1;
+      car.ang += car.wheel * 3.9 * speedFactor * minMove * reverseSign * dt;
+
+      // Subtle lateral grip/drift blend
+      const targetVx = Math.cos(car.ang) * car.speed;
+      const targetVy = Math.sin(car.ang) * car.speed;
+      const grip = car.offTrack ? 4.5 : 8.5;
+      car.vx += (targetVx - car.vx) * Math.min(1, grip * dt);
+      car.vy += (targetVy - car.vy) * Math.min(1, grip * dt);
+    } else {
+      if (!started || raceFinished) continue;
+      // AI lookahead steering
+      const n = track.pts.length;
+      const lookIdx = (car.trackIdx + 9) % n;
+      const pt = track.pts[lookIdx];
+      const nx = -Math.sin(pt.ang), ny = Math.cos(pt.ang);
+      const tx = pt.x + nx * car.aiLane;
+      const ty = pt.y + ny * car.aiLane;
+      const desired = Math.atan2(ty - car.y, tx - car.x);
+      let diff = desired - car.ang;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const steer = Math.max(-1, Math.min(1, diff * 2.6));
+      car.ang += steer * 3.1 * dt;
+
+      // Slow down slightly for sharper turns
+      const cornerSlow = 1 - Math.min(0.45, Math.abs(diff) * 0.75);
+      const targetSpd = car.aiTargetSpeed * cornerSlow;
+      car.speed += (targetSpd - car.speed) * Math.min(1, 2.2 * dt);
+      car.vx = Math.cos(car.ang) * car.speed;
+      car.vy = Math.sin(car.ang) * car.speed;
+    }
+
+    car.x += car.vx * dt;
+    car.y += car.vy * dt;
+
+    // Track position & off-track check
+    const prevIdx = car.trackIdx;
+    const hit = nearestTrackPoint(car.x, car.y, prevIdx);
+    car.trackIdx = hit.i;
+    car.offTrack = hit.d > halfW - 6;
+
+    // Sector & lap progression
+    const n = track.pts.length;
+    const frac = car.trackIdx / n;
+    const secNow = Math.floor(frac * 3); // 0, 1, 2
+
+    // Detect crossing finish line forward (high index -> low index)
+    if (prevIdx > n * 0.75 && car.trackIdx < n * 0.25) {
+      if (car.isPlayer) {
+        // Complete sector 3
+        const sTime = (now - sectorStart) / 1000;
+        const lapTime = (now - lapStart) / 1000;
+        if (lapTime > 2.0) {
+          sectorTimes[2] = sTime;
+          if (bestSectors[2] == null || sTime < bestSectors[2]) {
+            bestSectors[2] = sTime;
+            saveBestSectors();
+          }
+          if (practiceMode) {
+            practiceDone = true;
+            practiceMode = false;
+            practiceChk.checked = false;
+            bannerEl.textContent = `PRACTICE LAP: ${lapTime.toFixed(2)}s — STARTING FULL RACE!`;
+            setupRace();
+            return;
+          }
+          saveScore(lapTime);
+          car.lap++;
+          if (car.lap > TOTAL_LAPS) {
+            raceFinished = true;
+            const ranked = [...cars].sort((a, b) => b.progress - a.progress);
+            const pos = ranked.indexOf(player) + 1;
+            bannerEl.textContent = `FINISH! P${pos}/${cars.length} — BEST ${fmt(bestLap)} — ESC TO RESTART`;
+            bannerEl.style.display = 'block';
+          }
+          sectorTimes = [null, null, null];
+          curSector = 0;
+          lapStart = now;
+          sectorStart = now;
+          renderSectors();
+        }
+      } else {
+        car.lap++;
+      }
+    } else if (car.isPlayer && secNow === curSector + 1) {
+      const sTime = (now - sectorStart) / 1000;
+      sectorTimes[curSector] = sTime;
+      if (bestSectors[curSector] == null || sTime < bestSectors[curSector]) {
+        bestSectors[curSector] = sTime;
+        saveBestSectors();
+      }
+      curSector = secNow;
+      sectorStart = now;
+      renderSectors();
+    }
+
+    car.progress = (car.lap - 1) + frac;
+  }
+
+  // Soft car-to-car bump collision
+  for (let i = 0; i < cars.length; i++) {
+    for (let j = i + 1; j < cars.length; j++) {
+      const a = cars[i], b = cars[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0 && dist < 26) {
+        const push = (26 - dist) * 0.5;
+        const nx = dx / dist, ny = dy / dist;
+        a.x -= nx * push; a.y -= ny * push;
+        b.x += nx * push; b.y += ny * push;
+      }
+    }
+  }
+
+  // Smooth look-ahead camera following player
+  const lookX = player.x + Math.cos(player.ang) * (player.speed * 0.22);
+  const lookY = player.y + Math.sin(player.ang) * (player.speed * 0.22);
+  cam.x += (lookX - cam.x) * Math.min(1, 6.5 * dt);
+  cam.y += (lookY - cam.y) * Math.min(1, 6.5 * dt);
+}
+
+function drawTrack() {
+  const pts = track.pts;
+  const path = new Path2D();
+  path.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+  path.closePath();
+
+  // Outer kerb glow
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#2d3340';
+  ctx.lineWidth = track.width + 18;
+  ctx.stroke(path);
+
+  // Asphalt surface
+  ctx.strokeStyle = '#1b1f27';
+  ctx.lineWidth = track.width;
+  ctx.stroke(path);
+
+  // Dashed center line
+  ctx.save();
+  ctx.setLineDash([18, 22]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 2;
+  ctx.stroke(path);
+  ctx.restore();
+
+  // Sector boundary markers (1/3 and 2/3)
+  for (const s of [1, 2]) {
+    const p = pts[Math.floor((pts.length * s) / 3)];
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.ang);
+    ctx.strokeStyle = 'rgba(68, 238, 255, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -track.width / 2);
+    ctx.lineTo(0, track.width / 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Checkered start/finish line
+  const sf = pts[0];
+  ctx.save();
+  ctx.translate(sf.x, sf.y);
+  ctx.rotate(sf.ang);
+  const rows = 2, cols = 10, sq = track.width / cols;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = (r + c) % 2 === 0 ? '#eee' : '#181a1f';
+      ctx.fillRect((r - 1) * sq * 0.7, -track.width / 2 + c * sq, sq * 0.7, sq);
+    }
+  }
+  ctx.restore();
+}
+
+function drawCar(car) {
+  ctx.save();
+  ctx.translate(car.x, car.y);
+  ctx.rotate(car.ang);
+
+  if (car.isPlayer) {
+    ctx.shadowColor = 'rgba(68,238,255,0.65)';
+    ctx.shadowBlur = 14;
+  }
+  ctx.fillStyle = car.color;
+  ctx.fillRect(-16, -9, 32, 18);
+  ctx.shadowBlur = 0;
+
+  // Windshield
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(2, -6, 8, 12);
+
+  // Rear spoiler
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(-16, -9, 4, 18);
+
+  // Headlights
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(14, -7, 2, 4);
+  ctx.fillRect(14, 3, 2, 4);
+  ctx.restore();
+}
+
+function drawSteeringWheel(w, h) {
+  const cx = w * 0.5, cy = h - 54, r = 34;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(player.wheel * 1.65);
+
+  ctx.strokeStyle = 'rgba(68, 238, 255, 0.25)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#44eeff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -Math.PI * 0.75, -Math.PI * 0.25);
+  ctx.stroke();
+
+  // Spokes
+  ctx.strokeStyle = '#6e7681';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-r + 4, 0); ctx.lineTo(r - 4, 0);
+  ctx.moveTo(0, 0); ctx.lineTo(0, r - 4);
+  ctx.stroke();
+
+  // Top center marker
+  ctx.fillStyle = '#ff5555';
+  ctx.fillRect(-3, -r - 3, 6, 8);
+  ctx.restore();
+}
+
+function drawMinimap(w, h) {
+  const b = track.bounds;
+  const tw = b.maxX - b.minX, th = b.maxY - b.minY;
+  const mapW = 140, mapH = 96;
+  const scale = Math.min((mapW - 16) / tw, (mapH - 16) / th);
+  const ox = w - mapW - 14 + (mapW - tw * scale) / 2 - b.minX * scale;
+  const oy = 14 + (mapH - th * scale) / 2 - b.minY * scale;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(24,26,31,0.82)';
+  ctx.strokeStyle = '#2c313c';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(w - mapW - 14, 14, mapW, mapH, 8);
+  ctx.fill(); ctx.stroke();
+
+  ctx.strokeStyle = '#4b5563';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  const pts = track.pts;
+  ctx.moveTo(ox + pts[0].x * scale, oy + pts[0].y * scale);
+  for (let i = 4; i < pts.length; i += 4) {
+    ctx.lineTo(ox + pts[i].x * scale, oy + pts[i].y * scale);
+  }
+  ctx.closePath(); ctx.stroke();
+
+  for (const car of cars) {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.arc(ox + car.x * scale, oy + car.y * scale, car.isPlayer ? 4 : 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = stage.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function frame(now) {
+  if (!lastFrame) lastFrame = now;
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  updatePhysics(dt, now);
+  updateHud(now);
+
+  const w = stage.clientWidth, h = stage.clientHeight;
+  ctx.fillStyle = '#111317';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle world-anchored grid
+  const step = 64;
+  const gx = ((-cam.x + w / 2) % step + step) % step;
+  const gy = ((-cam.y + h / 2) % step + step) % step;
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = gx; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = gy; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(w / 2 - cam.x, h / 2 - cam.y);
+  drawTrack();
+  for (const car of cars) drawCar(car);
+  ctx.restore();
+
+  drawSteeringWheel(w, h);
+  drawMinimap(w, h);
+  requestAnimationFrame(frame);
+}
+
+function setKey(e, down) {
+  const k = e.code;
+  if (k === 'Escape' && down) { setupRace(); return; }
+  if (k === 'ArrowUp' || k === 'KeyW') keys.up = down;
+  else if (k === 'ArrowDown' || k === 'KeyS') keys.down = down;
+  else if (k === 'ArrowLeft' || k === 'KeyA') keys.left = down;
+  else if (k === 'ArrowRight' || k === 'KeyD') keys.right = down;
+  else return;
+
+  e.preventDefault();
+  if (down && !started && !raceFinished) {
+    started = true;
+    const now = performance.now();
+    lapStart = now;
+    sectorStart = now;
+    bannerEl.style.display = 'none';
+  }
+}
+
+window.addEventListener('keydown', (e) => setKey(e, true), { passive: false });
+window.addEventListener('keyup', (e) => setKey(e, false), { passive: false });
+window.addEventListener('resize', resize);
+
+trackSel.addEventListener('change', setupRace);
+aiSel.addEventListener('change', setupRace);
+practiceChk.addEventListener('change', setupRace);
+document.getElementById('restartBtn').addEventListener('click', setupRace);
+fsBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+document.addEventListener('fullscreenchange', () => {
+  fsBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+});
+
+resize();
+setupRace();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+

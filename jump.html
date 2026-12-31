@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Spike Hop</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 14px/1.4 monospace; display: grid; place-items: center; }
+    #wrap { display: flex; flex-direction: column; gap: 6px; width: 800px; max-width: 96vw; }
+    #bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    canvas { width: 100%; height: auto; background: #181a1f; display: block; border: 1px solid #333; }
+    button { background: #222; color: #eee; border: 1px solid #555; padding: 3px 8px; cursor: pointer; }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="bar">
+    <span id="hud">0.00s</span>
+    <button id="rebind">Rebind Jump</button>
+    <button id="resetKeys">Reset Keys (Up/W)</button>
+    <button id="musicBtn">Music: Off</button>
+    <span id="board"></span>
+  </div>
+  <canvas id="c" width="800" height="260"></canvas>
+</div>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d', { desynchronized: true, alpha: false });
+const hud = document.getElementById('hud');
+const boardEl = document.getElementById('board');
+const rebindBtn = document.getElementById('rebind');
+
+//const GROUND_Y = 215, SIZE = 28, PX = 70, GRAV = 2400, JUMP_V = -740;
+const GROUND_Y = 215, SIZE = 28, PX = 70, GRAV = 4800, JUMP_V = -1047;
+const KEY_CFG = 'spike_keys_v1', SCORE_CFG = 'spike_scores_v1';
+let keys = JSON.parse(localStorage.getItem(KEY_CFG) || '["ArrowUp","KeyW"]');
+let scores = JSON.parse(localStorage.getItem(SCORE_CFG) || '[]');
+let listening = false, alive = true, startT = 0, elapsed = 0, lastFrame = 0;
+let y = GROUND_Y - SIZE, vy = 0, grounded = true, pendingJumpTs = 0;
+let spikes = [], spawnTimer = 0, speed = 340;
+
+// Tiny Web Audio synth (unlocked on first gesture)
+let audioCtx = null, musicTimer = null, step = 0;
+const notes = [220, 277.18, 329.63, 440, 329.63, 277.18, 246.94, 369.99];
+function beep(freq, dur, type = 'square', gain = 0.05) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.value = gain;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+function toggleMusic() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (musicTimer) { clearInterval(musicTimer); musicTimer = null; musicBtn.textContent = 'Music: Off'; return; }
+  musicBtn.textContent = 'Music: On';
+  musicTimer = setInterval(() => {
+    if (!alive) return;
+    beep(notes[step++ % notes.length], 0.08, 'triangle', 0.025);
+  }, 160);
+}
+
+function renderBoard() {
+  boardEl.textContent = 'Top: ' + (scores.length ? scores.map(s => s.toFixed(2) + 's').join(' ') : '--');
+}
+function reset(now) {
+  alive = true; startT = now; elapsed = 0; y = GROUND_Y - SIZE; vy = 0; grounded = true;
+  pendingJumpTs = 0; spikes = []; spawnTimer = 0.4; speed = 340;
+}
+function startJump(eventTs) {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (!alive) { reset(performance.now()); return; }
+  if (!grounded) return;
+  grounded = false;
+  vy = JUMP_V;
+  pendingJumpTs = eventTs;
+  beep(520, 0.06, 'square', 0.04);
+}
+
+rebindBtn.onclick = () => { listening = true; rebindBtn.textContent = 'Press key...'; };
+document.getElementById('resetKeys').onclick = () => {
+  keys = ['ArrowUp', 'KeyW']; localStorage.setItem(KEY_CFG, JSON.stringify(keys));
+  listening = false; rebindBtn.textContent = 'Rebind Jump';
+};
+const musicBtn = document.getElementById('musicBtn');
+musicBtn.onclick = toggleMusic;
+
+window.addEventListener('keydown', (e) => {
+  if (listening) {
+    e.preventDefault();
+    keys = [e.code];
+    localStorage.setItem(KEY_CFG, JSON.stringify(keys));
+    listening = false; rebindBtn.textContent = 'Rebind Jump';
+    return;
+  }
+  if (e.repeat) return;
+  if (keys.includes(e.code)) {
+    if (e.code === 'ArrowUp' || e.code === 'Space') e.preventDefault();
+    startJump(e.timeStamp);
+  }
+}, { passive: false });
+
+function stepPhysics(dt) {
+  speed = Math.min(820, speed + dt * 14);
+  if (!grounded) {
+    vy += GRAV * dt;
+    y += vy * dt;
+    if (y >= GROUND_Y - SIZE) { y = GROUND_Y - SIZE; vy = 0; grounded = true; }
+  }
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    const count = Math.random() < 0.25 ? 2 : 1;
+    for (let i = 0; i < count; i++) spikes.push({ x: c.width + i * 24, w: 24, h: 30 });
+    spawnTimer = Math.max(0.42, (420 / speed) * (0.75 + Math.random() * 0.85));
+  }
+  // Forgiving inset box vs triangle spikes
+  const pad = 4, bx1 = PX + pad, bx2 = PX + SIZE - pad, by1 = y + pad, by2 = y + SIZE - pad;
+  for (let i = spikes.length - 1; i >= 0; i--) {
+    const s = spikes[i];
+    s.x -= speed * dt;
+    if (s.x + s.w < 0) { spikes.splice(i, 1); continue; }
+    const sx1 = s.x + 5, sx2 = s.x + s.w - 5, sy1 = GROUND_Y - s.h + 6;
+    if (bx2 > sx1 && bx1 < sx2 && by2 > sy1) {
+      alive = false;
+      beep(110, 0.22, 'sawtooth', 0.06);
+      scores.push(elapsed); scores.sort((a, b) => b - a); scores = scores.slice(0, 5);
+      localStorage.setItem(SCORE_CFG, JSON.stringify(scores));
+      renderBoard();
+    }
+  }
+}
+
+function frame(now) {
+  if (!lastFrame) { lastFrame = now; startT = now; }
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (alive) {
+    elapsed = (now - startT) / 1000;
+    if (pendingJumpTs) {
+      const lead = Math.min(dt, Math.max(0, (now - pendingJumpTs) / 1000));
+      pendingJumpTs = 0;
+      if (lead > 0) stepPhysics(lead);
+    }
+    stepPhysics(dt);
+    hud.textContent = elapsed.toFixed(2) + 's  |  Keys: ' + keys.join('/');
+  } else {
+    hud.textContent = 'DEAD @ ' + elapsed.toFixed(2) + 's (jump key to retry)';
+  }
+
+  ctx.fillStyle = '#181a1f'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#444'; ctx.fillRect(0, GROUND_Y, c.width, c.height - GROUND_Y);
+  ctx.fillStyle = '#f55';
+  for (const s of spikes) {
+    ctx.beginPath();
+    ctx.moveTo(s.x, GROUND_Y);
+    ctx.lineTo(s.x + s.w / 2, GROUND_Y - s.h);
+    ctx.lineTo(s.x + s.w, GROUND_Y);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = alive ? '#4ef' : '#888';
+  ctx.fillRect(PX, y, SIZE, SIZE);
+  requestAnimationFrame(frame);
+}
+renderBoard();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+

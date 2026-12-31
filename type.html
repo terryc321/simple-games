@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Typing Tape — Wildlife ASCII Tutor</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --panel: #181a1f;
+      --border: #2c313c;
+      --dim: #6e7681;
+      --text: #c9d1d9;
+      --cyan: #44eeff;
+      --cyan-glow: rgba(68, 238, 255, 0.45);
+      --err: #ff5555;
+      --ch: 34px; /* horizontal cell width */
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
+        var(--bg);
+      background-size: 28px 28px, 28px 28px, auto;
+      color: #eee;
+      font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      overflow: hidden;
+    }
+
+    #app {
+      width: 100vw;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 18px;
+      padding: 20px;
+    }
+
+    #hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 18px;
+    }
+
+    .metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
+      align-items: baseline;
+    }
+
+    .metric span { color: #7d8590; margin-right: 7px; font-size: 12px; }
+    .metric strong { color: var(--cyan); font-size: 18px; text-shadow: 0 0 10px rgba(68,238,255,0.3); }
+    .metric strong.err { color: var(--err); text-shadow: none; }
+
+    .controls { display: flex; gap: 8px; align-items: center; }
+
+    button, label.btn {
+      background: #22262e;
+      color: #e6edf3;
+      border: 1px solid #3c4350;
+      padding: 6px 12px;
+      border-radius: 5px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover, label.btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    input[type="file"] { display: none; }
+
+    #stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+
+    #status {
+      position: absolute;
+      top: 18px;
+      left: 22px;
+      font-size: 12px;
+      color: #8b949e;
+      letter-spacing: 0.04em;
+    }
+
+    #tape-viewport {
+      position: relative;
+      width: 100%;
+      height: 112px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    }
+
+    /* Fixed caret line at 32% across the viewport */
+    #caret {
+      position: absolute;
+      left: 32%;
+      top: 16px;
+      bottom: 16px;
+      width: 3px;
+      background: var(--cyan);
+      box-shadow: 0 0 14px var(--cyan-glow);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    #tape {
+      position: absolute;
+      left: 32%;
+      display: flex;
+      align-items: center;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+      transition: transform 55ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .ch {
+      width: var(--ch);
+      height: 74px;
+      display: grid;
+      place-items: center;
+      font-size: 38px;
+      font-weight: 700;
+      color: var(--dim);
+      border-bottom: 2px solid transparent;
+      flex-shrink: 0;
+    }
+
+    .ch.space::after {
+      content: "·";
+      opacity: 0.25;
+      font-size: 26px;
+    }
+
+    .ch.ok {
+      color: var(--cyan);
+      text-shadow: 0 0 12px var(--cyan-glow);
+    }
+
+    .ch.bad {
+      color: var(--err);
+      border-bottom-color: var(--err);
+      background: rgba(255, 85, 85, 0.12);
+      border-radius: 4px;
+    }
+
+    #summary {
+      margin-top: 22px;
+      min-height: 28px;
+      color: #9ba3ae;
+      font-size: 13px;
+    }
+
+    #footer {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      color: #7d8590;
+      font-size: 12px;
+      padding: 0 4px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div class="metrics">
+      <div class="metric"><span>TIME</span><strong id="timeEl">0.0s</strong></div>
+      <div class="metric"><span>WPM</span><strong id="wpmEl">0</strong></div>
+      <div class="metric"><span>RAW</span><strong id="rawEl">0</strong></div>
+      <div class="metric"><span>ACC</span><strong id="accEl">100%</strong></div>
+      <div class="metric"><span>POS</span><strong id="posEl">0 / 0</strong></div>
+    </div>
+    <div class="controls">
+      <button id="newBtn" type="button">New Creature</button>
+      <label class="btn" for="fileInput">Load Local ASCII</label>
+      <input id="fileInput" type="file" accept=".txt,text/plain" />
+      <button id="fsBtn" type="button">Fullscreen</button>
+    </div>
+  </div>
+
+  <div id="stage">
+    <div id="status">READY — PRESS ANY LETTER OR NUMBER TO START (ESC TO RESET)</div>
+    <div id="tape-viewport">
+      <div id="caret"></div>
+      <div id="tape"></div>
+    </div>
+    <div id="summary"></div>
+  </div>
+
+  <div id="footer">
+    <span>Backspace corrects the current character. Esc aborts and loads the next creature passage.</span>
+    <span>ASCII letters, digits, and spaces only for clean speed calibration.</span>
+  </div>
+</div>
+
+<script>
+// Wildlife and creature passages sanitized to lowercase ASCII letters, digits, and spaces.
+const PASSAGES = [
+  "octopuses have 3 hearts and blue blood with copper instead of iron to carry oxygen in cold water while roughly two thirds of their neurons sit inside their 8 arms so each limb can react to touch solve mazes and open wired clams",
+  "barn owls hunt in total darkness using ears set at different heights to triangulate sound and can eat up to 1000 mice a year while rotating their heads up to 270 degrees because tube shaped eyes stay fixed in their sockets",
+  "blue whales are the largest animals on earth reaching 98 feet and 400000 pounds with a tongue weighing as much as an elephant while marine mammals sleep with only half a brain at a time so they can surface for air",
+  "insects have 3 body parts 6 legs and an outer skeleton with around 900000 named species and 10 quintillion individuals alive at once while beetles hold hard wing covers and flies steer with tiny balancing knobs",
+  "wallaces flying frog glides on huge webbed feet to steer midair arctic ground squirrels supercool to minus 2 point 9 c during 8 month hibernation and male seahorses carry and give birth to 100 to 200 young in a brood pouch"
+];
+
+const CHAR_W = 34; // matches CSS --ch
+const tapeEl = document.getElementById('tape');
+const statusEl = document.getElementById('status');
+const summaryEl = document.getElementById('summary');
+const timeEl = document.getElementById('timeEl');
+const wpmEl = document.getElementById('wpmEl');
+const rawEl = document.getElementById('rawEl');
+const accEl = document.getElementById('accEl');
+const posEl = document.getElementById('posEl');
+const fsBtn = document.getElementById('fsBtn');
+
+let target = '';
+let chars = [];
+let idx = 0;
+let startTime = 0;
+let endTime = 0;
+let running = false;
+let finished = false;
+let keystrokes = 0;
+let mistakes = 0;
+let passageIndex = -1;
+let rafId = 0;
+
+function sanitizeAscii(raw) {
+  return raw
+    .replace(/[^A-Za-z0-9 ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function buildPassage(text) {
+  let clean = sanitizeAscii(text);
+  while (clean.length < 260 && clean.length > 0) {
+    clean += ' ' + clean;
+  }
+  target = clean;
+  idx = 0;
+  startTime = 0;
+  endTime = 0;
+  running = false;
+  finished = false;
+  keystrokes = 0;
+  mistakes = 0;
+  summaryEl.textContent = '';
+  statusEl.textContent = 'READY — PRESS ANY LETTER OR NUMBER TO START (ESC TO RESET)';
+
+  const frag = document.createDocumentFragment();
+  chars = [];
+  for (let i = 0; i < target.length; i++) {
+    const ch = target[i];
+    const el = document.createElement('div');
+    el.className = 'ch' + (ch === ' ' ? ' space' : '');
+    el.textContent = ch === ' ' ? '' : ch;
+    frag.appendChild(el);
+    chars.push(el);
+  }
+  tapeEl.replaceChildren(frag);
+  shiftTape();
+  updateMetrics(performance.now());
+}
+
+function nextPassage() {
+  passageIndex = (passageIndex + 1) % PASSAGES.length;
+  buildPassage(PASSAGES[passageIndex]);
+}
+
+function shiftTape() {
+  tapeEl.style.transform = `translate3d(${-idx * CHAR_W}px, 0, 0)`;
+}
+
+function updateMetrics(now) {
+  const elapsedMs = running
+    ? (finished ? endTime : now) - startTime
+    : 0;
+  const elapsedSec = Math.max(0, elapsedMs / 1000);
+  const minutes = elapsedSec / 60;
+
+  const correctChars = idx;
+  const rawWpm = minutes > 0 ? (keystrokes / 5) / minutes : 0;
+  const netWpm = minutes > 0 ? Math.max(0, (correctChars / 5) / minutes) : 0;
+  const acc = keystrokes > 0 ? Math.max(0, ((keystrokes - mistakes) / keystrokes) * 100) : 100;
+
+  timeEl.textContent = `${elapsedSec.toFixed(1)}s`;
+  wpmEl.textContent = `${Math.round(netWpm)}`;
+  rawEl.textContent = `${Math.round(rawWpm)}`;
+  accEl.textContent = `${acc.toFixed(0)}%`;
+  accEl.classList.toggle('err', acc < 92);
+  posEl.textContent = `${idx} / ${target.length}`;
+}
+
+function tick(now) {
+  if (running && !finished) {
+    updateMetrics(now);
+    rafId = requestAnimationFrame(tick);
+  }
+}
+
+function finishRun(now) {
+  finished = true;
+  running = false;
+  endTime = now;
+  cancelAnimationFrame(rafId);
+  updateMetrics(now);
+  const sec = ((endTime - startTime) / 1000).toFixed(1);
+  const netWpm = Math.round((idx / 5) / ((endTime - startTime) / 60000));
+  const acc = keystrokes > 0 ? (((keystrokes - mistakes) / keystrokes) * 100).toFixed(1) : '100.0';
+  statusEl.textContent = 'COMPLETE — PRESS ESC OR NEW CREATURE FOR ANOTHER RUN';
+  summaryEl.textContent = `Finished ${target.length} chars in ${sec}s — ${netWpm} WPM at ${acc}% accuracy.`;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    cancelAnimationFrame(rafId);
+    nextPassage();
+    return;
+  }
+
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (finished) return;
+
+  if (e.key === 'Backspace') {
+    e.preventDefault();
+    if (idx > 0) {
+      chars[idx]?.classList.remove('bad');
+      idx--;
+      chars[idx].classList.remove('ok', 'bad');
+      shiftTape();
+      updateMetrics(performance.now());
+    }
+    return;
+  }
+
+  if (e.key.length !== 1) return;
+  const typed = e.key.toLowerCase();
+  if (!/^[a-z0-9 ]$/.test(typed)) return;
+
+  e.preventDefault();
+  const now = performance.now();
+
+  if (!running) {
+    running = true;
+    startTime = now;
+    statusEl.textContent = 'RUNNING — ESC TO ABORT & RESET';
+    rafId = requestAnimationFrame(tick);
+  }
+
+  keystrokes++;
+  const expected = target[idx];
+  const el = chars[idx];
+
+  if (typed === expected) {
+    el.classList.remove('bad');
+    el.classList.add('ok');
+    idx++;
+    shiftTape();
+    if (idx >= target.length) {
+      finishRun(now);
+      return;
+    }
+  } else {
+    mistakes++;
+    el.classList.add('bad');
+  }
+  updateMetrics(now);
+}, { passive: false });
+
+document.getElementById('newBtn').addEventListener('click', () => {
+  cancelAnimationFrame(rafId);
+  nextPassage();
+});
+
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  cancelAnimationFrame(rafId);
+  buildPassage(text);
+});
+
+fsBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+
+document.addEventListener('fullscreenchange', () => {
+  fsBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+});
+
+nextPassage();
+</script>
+</body>
+</html>
+

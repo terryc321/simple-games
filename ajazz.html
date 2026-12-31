@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ajazz AK873 TKL — NKRO & Latency Tester</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --panel: #181a1f;
+      --key-bg: #1e2128;
+      --key-border: #323742;
+      --key-text: #c9d1d9;
+      --cyan: #44eeff;
+      --cyan-glow: rgba(68, 238, 255, 0.55);
+      --tested-bg: #16292e;
+      --tested-border: #266b75;
+      --warn: #ff5555;
+      --u: 54px; /* 1u key width */
+      --gap: 6px;
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
+        var(--bg);
+      background-size: 28px 28px, 28px 28px, auto;
+      color: #eee;
+      font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+
+    #wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-width: 100%;
+    }
+
+    #hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid #2c313c;
+      padding: 10px 14px;
+      border-radius: 6px;
+    }
+
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .stat span { color: #7d8590; margin-right: 6px; }
+    .stat strong { color: var(--cyan); font-size: 14px; text-shadow: 0 0 8px rgba(68,238,255,0.35); }
+    .stat strong.warn { color: var(--warn); text-shadow: none; }
+
+    .actions { display: flex; gap: 8px; align-items: center; }
+
+    button {
+      background: #22262e;
+      color: #e6edf3;
+      border: 1px solid #3c4350;
+      padding: 5px 10px;
+      border-radius: 4px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--cyan); color: var(--cyan); }
+
+    #board {
+      display: flex;
+      gap: 20px;
+      background: var(--panel);
+      border: 1px solid #2c313c;
+      padding: 18px;
+      border-radius: 10px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      overflow-x: auto;
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap);
+    }
+
+    .row {
+      display: flex;
+      gap: var(--gap);
+      height: var(--u);
+    }
+
+    .row.f-row {
+      margin-bottom: 12px;
+    }
+
+    .spacer {
+      flex-shrink: 0;
+    }
+
+    .key {
+      position: relative;
+      height: var(--u);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--key-bg);
+      border: 1px solid var(--key-border);
+      border-bottom-width: 3px;
+      border-radius: 5px;
+      color: var(--key-text);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-align: center;
+      line-height: 1.15;
+      padding: 2px 4px;
+      flex-shrink: 0;
+      will-change: background-color, border-color, box-shadow, color;
+    }
+
+    .key .sub {
+      font-size: 9px;
+      font-weight: 400;
+      color: #6e7681;
+      margin-top: 2px;
+    }
+
+    /* Tested (latched once pressed) */
+    .key.tested {
+      background: var(--tested-bg);
+      border-color: var(--tested-border);
+      color: #9ceef7;
+    }
+
+    /* Currently held down — instant highlight */
+    .key.active {
+      background: var(--cyan);
+      border-color: #aef8ff;
+      border-bottom-width: 1px;
+      transform: translateY(2px);
+      color: #0b1014;
+      box-shadow: 0 0 14px var(--cyan-glow), inset 0 0 6px rgba(255,255,255,0.45);
+      z-index: 2;
+    }
+
+    .key.active .sub {
+      color: #0f2a30;
+    }
+
+    #note {
+      color: #7d8590;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 2px;
+    }
+
+    #note kbd {
+      background: #1e2128;
+      border: 1px solid #323742;
+      border-radius: 3px;
+      padding: 1px 5px;
+      color: #c9d1d9;
+    }
+
+    :fullscreen #wrap { width: 100%; align-items: center; }
+    :fullscreen #hud { width: min(1180px, 96vw); }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <div class="stats">
+      <div class="stat"><span>HELD</span><strong id="heldCount">0</strong></div>
+      <div class="stat"><span>MAX NKRO</span><strong id="maxNkro">0</strong></div>
+      <div class="stat"><span>TESTED</span><strong id="testedCount">0 / 87</strong></div>
+      <div class="stat"><span>LAST</span><strong id="lastCode">--</strong></div>
+    </div>
+    <div class="actions">
+      <button id="fsBtn" type="button">Fullscreen</button>
+      <button id="resetBtn" type="button">Reset</button>
+    </div>
+  </div>
+
+  <div id="board" aria-label="Ajazz AK873 TKL ANSI Keyboard">
+    <div class="section" id="mainCluster"></div>
+    <div class="section" id="navCluster"></div>
+  </div>
+
+  <div id="note">
+    <span>Press and hold multiple keys at once (e.g. both <kbd>Shift</kbd> + home row) to verify NKRO.</span>
+    <span><kbd>Fn</kbd> is hardware-only; keys grabbed by your OS/WM (e.g. <kbd>Alt+Tab</kbd>, <kbd>F11</kbd>) won't reach the browser.</span>
+  </div>
+</div>
+
+<script>
+const U = 54;   // matches CSS --u
+const GAP = 6;  // matches CSS --gap
+const wPx = (u) => `${u * U + (u - 1) * GAP}px`;
+const sPx = (u) => `${u * U + Math.max(0, u - 1) * GAP + (u < 1 ? 0 : 0)}px`;
+
+// Main TKL ANSI block (exact 15u wide)
+const MAIN_ROWS = [
+  {
+    cls: 'f-row',
+    items: [
+      { code: 'Escape', label: 'ESC' },
+      { spacer: 1 },
+      { code: 'F1', label: 'F1' },
+      { code: 'F2', label: 'F2' },
+      { code: 'F3', label: 'F3' },
+      { code: 'F4', label: 'F4' },
+      { spacer: 0.5 },
+      { code: 'F5', label: 'F5' },
+      { code: 'F6', label: 'F6' },
+      { code: 'F7', label: 'F7' },
+      { code: 'F8', label: 'F8' },
+      { spacer: 0.5 },
+      { code: 'F9', label: 'F9' },
+      { code: 'F10', label: 'F10' },
+      { code: 'F11', label: 'F11' },
+      { code: 'F12', label: 'F12' },
+    ]
+  },
+  {
+    items: [
+      { code: 'Backquote', label: '`', sub: '~' },
+      { code: 'Digit1', label: '1', sub: '!' },
+      { code: 'Digit2', label: '2', sub: '@' },
+      { code: 'Digit3', label: '3', sub: '#' },
+      { code: 'Digit4', label: '4', sub: '$' },
+      { code: 'Digit5', label: '5', sub: '%' },
+      { code: 'Digit6', label: '6', sub: '^' },
+      { code: 'Digit7', label: '7', sub: '&' },
+      { code: 'Digit8', label: '8', sub: '*' },
+      { code: 'Digit9', label: '9', sub: '(' },
+      { code: 'Digit0', label: '0', sub: ')' },
+      { code: 'Minus', label: '-', sub: '_' },
+      { code: 'Equal', label: '=', sub: '+' },
+      { code: 'Backspace', label: 'BKSP', w: 2 },
+    ]
+  },
+  {
+    items: [
+      { code: 'Tab', label: 'TAB', w: 1.5 },
+      { code: 'KeyQ', label: 'Q' },
+      { code: 'KeyW', label: 'W' },
+      { code: 'KeyE', label: 'E' },
+      { code: 'KeyR', label: 'R' },
+      { code: 'KeyT', label: 'T' },
+      { code: 'KeyY', label: 'Y' },
+      { code: 'KeyU', label: 'U' },
+      { code: 'KeyI', label: 'I' },
+      { code: 'KeyO', label: 'O' },
+      { code: 'KeyP', label: 'P' },
+      { code: 'BracketLeft', label: '[', sub: '{' },
+      { code: 'BracketRight', label: ']', sub: '}' },
+      { code: 'Backslash', label: '\\', sub: '|', w: 1.5 },
+    ]
+  },
+  {
+    items: [
+      { code: 'CapsLock', label: 'CAPS', w: 1.75 },
+      { code: 'KeyA', label: 'A' },
+      { code: 'KeyS', label: 'S' },
+      { code: 'KeyD', label: 'D' },
+      { code: 'KeyF', label: 'F' },
+      { code: 'KeyG', label: 'G' },
+      { code: 'KeyH', label: 'H' },
+      { code: 'KeyJ', label: 'J' },
+      { code: 'KeyK', label: 'K' },
+      { code: 'KeyL', label: 'L' },
+      { code: 'Semicolon', label: ';', sub: ':' },
+      { code: 'Quote', label: "'", sub: '"' },
+      { code: 'Enter', label: 'ENTER', w: 2.25 },
+    ]
+  },
+  {
+    items: [
+      { code: 'ShiftLeft', label: 'SHIFT', w: 2.25 },
+      { code: 'KeyZ', label: 'Z' },
+      { code: 'KeyX', label: 'X' },
+      { code: 'KeyC', label: 'C' },
+      { code: 'KeyV', label: 'V' },
+      { code: 'KeyB', label: 'B' },
+      { code: 'KeyN', label: 'N' },
+      { code: 'KeyM', label: 'M' },
+      { code: 'Comma', label: ',', sub: '<' },
+      { code: 'Period', label: '.', sub: '>' },
+      { code: 'Slash', label: '/', sub: '?' },
+      { code: 'ShiftRight', label: 'SHIFT', w: 2.75 },
+    ]
+  },
+  {
+    items: [
+      { code: 'ControlLeft', label: 'CTRL', w: 1.25 },
+      { code: 'MetaLeft', label: 'META', sub: 'WIN', w: 1.25 },
+      { code: 'AltLeft', label: 'ALT', w: 1.25 },
+      { code: 'Space', label: 'SPACE', w: 6.25 },
+      { code: 'AltRight', label: 'ALT', w: 1.25 },
+      { code: 'MetaRight', label: 'FN/WIN', sub: 'META', w: 1.25 },
+      { code: 'ContextMenu', label: 'MENU', w: 1.25 },
+      { code: 'ControlRight', label: 'CTRL', w: 1.25 },
+    ]
+  }
+];
+
+// Navigation + Arrow cluster (3u wide)
+const NAV_ROWS = [
+  {
+    cls: 'f-row',
+    items: [
+      { code: 'PrintScreen', label: 'PRT', sub: 'SCR' },
+      { code: 'ScrollLock', label: 'SCR', sub: 'LCK' },
+      { code: 'Pause', label: 'PAU', sub: 'BRK' },
+    ]
+  },
+  {
+    items: [
+      { code: 'Insert', label: 'INS' },
+      { code: 'Home', label: 'HOME' },
+      { code: 'PageUp', label: 'PGUP' },
+    ]
+  },
+  {
+    items: [
+      { code: 'Delete', label: 'DEL' },
+      { code: 'End', label: 'END' },
+      { code: 'PageDown', label: 'PGDN' },
+    ]
+  },
+  { items: [{ spacer: 3 }] },
+  {
+    items: [
+      { spacer: 1 },
+      { code: 'ArrowUp', label: '▲' },
+      { spacer: 1 },
+    ]
+  },
+  {
+    items: [
+      { code: 'ArrowLeft', label: '◄' },
+      { code: 'ArrowDown', label: '▼' },
+      { code: 'ArrowRight', label: '►' },
+    ]
+  }
+];
+
+const keyMap = new Map();
+const totalKeys = 87;
+
+function buildCluster(container, rows) {
+  for (const r of rows) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'row' + (r.cls ? ' ' + r.cls : '');
+    for (const item of r.items) {
+      if (item.spacer) {
+        const sp = document.createElement('div');
+        sp.className = 'spacer';
+        sp.style.width = `${item.spacer * U + Math.max(0, Math.floor(item.spacer) - 1) * GAP}px`;
+        rowEl.appendChild(sp);
+        continue;
+      }
+      const el = document.createElement('div');
+      el.className = 'key';
+      el.style.width = wPx(item.w || 1);
+      el.dataset.code = item.code;
+      el.innerHTML = item.sub
+        ? `<span>${item.label}</span><span class="sub">${item.sub}</span>`
+        : `<span>${item.label}</span>`;
+      rowEl.appendChild(el);
+      keyMap.set(item.code, el);
+    }
+    container.appendChild(rowEl);
+  }
+}
+
+buildCluster(document.getElementById('mainCluster'), MAIN_ROWS);
+buildCluster(document.getElementById('navCluster'), NAV_ROWS);
+
+const heldEl = document.getElementById('heldCount');
+const maxEl = document.getElementById('maxNkro');
+const testedEl = document.getElementById('testedCount');
+const lastEl = document.getElementById('lastCode');
+const fsBtn = document.getElementById('fsBtn');
+const wrap = document.getElementById('wrap');
+
+const held = new Set();
+const tested = new Set();
+let maxNkro = 0;
+
+function updateHud(code) {
+  heldEl.textContent = held.size;
+  maxEl.textContent = maxNkro;
+  testedEl.textContent = `${tested.size} / ${totalKeys}`;
+  if (code) lastEl.textContent = code;
+}
+
+window.addEventListener('keydown', (e) => {
+  e.preventDefault();
+  if (e.repeat) return;
+
+  const code = e.code;
+  const el = keyMap.get(code);
+
+  held.add(code);
+  tested.add(code);
+  if (held.size > maxNkro) maxNkro = held.size;
+
+  if (el) {
+    el.classList.add('active', 'tested');
+  }
+  updateHud(code);
+}, { passive: false });
+
+window.addEventListener('keyup', (e) => {
+  e.preventDefault();
+  const code = e.code;
+  const el = keyMap.get(code);
+
+  held.delete(code);
+  if (el) el.classList.remove('active');
+  updateHud(code);
+}, { passive: false });
+
+// Clear stuck keys if window loses focus (e.g. Alt+Tab / Super)
+window.addEventListener('blur', () => {
+  for (const code of held) {
+    const el = keyMap.get(code);
+    if (el) el.classList.remove('active');
+  }
+  held.clear();
+  updateHud();
+});
+
+// Reset button
+document.getElementById('resetBtn').addEventListener('click', () => {
+  for (const el of keyMap.values()) el.classList.remove('active', 'tested');
+  held.clear();
+  tested.clear();
+  maxNkro = 0;
+  lastEl.textContent = '--';
+  updateHud();
+});
+
+// Fullscreen toggle
+fsBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) wrap.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+document.addEventListener('fullscreenchange', () => {
+  fsBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EmacsCanvas — Virtual Emacs in HTML5 Canvas</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #111317;
+      font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    #main-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: text;
+    }
+    /* Hidden input for clean IME/character capture */
+    #mini-input {
+      position: fixed;
+      bottom: 2px;
+      left: 160px;
+      width: calc(100vw - 180px);
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #44eeff;
+      font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: none;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <canvas id="main-canvas"></canvas>
+  <input id="mini-input" type="text" autocomplete="off" spellcheck="false" />
+</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("main-canvas");
+const canvasEl = canvas;
+const ctx = canvasEl.getContext("2d", { alpha: false });
+
+
+/* =========================================================================
+   1. THEMES & HYDRA CONFIG
+   ========================================================================= */
+const THEMES = {
+  "cyan-slate": {
+    bg: "#111317", paneBg: "#15181e", gutterBg: "#111317", gutterFg: "#4b5563",
+    fg: "#d8e0e8", accent: "#44eeff", cursor: "#44eeff", cursorText: "#0b0f14",
+    sel: "rgba(68, 238, 255, 0.20)", activeLine: "rgba(255,255,255,0.035)",
+    modelineBg: "#1d222b", modelineFg: "#c9d1d9", modelineActiveBg: "#222c38",
+    divider: "#2d3544", miniBg: "#0d0f13", treeBg: "#13161c", err: "#ff5555",
+    ok: "#4ade80", warn: "#facc15", kw: "#79c0ff", str: "#a5d6ff", cmt: "#6e7681"
+  },
+  "dracula": {
+    bg: "#21222c", paneBg: "#282a36", gutterBg: "#21222c", gutterFg: "#6272a4",
+    fg: "#f8f8f2", accent: "#bd93f9", cursor: "#ff79c6", cursorText: "#282a36",
+    sel: "rgba(68, 71, 90, 0.75)", activeLine: "rgba(255,255,255,0.04)",
+    modelineBg: "#191a21", modelineFg: "#f8f8f2", modelineActiveBg: "#343746",
+    divider: "#44475a", miniBg: "#191a21", treeBg: "#21222c", err: "#ff5555",
+    ok: "#50fa7b", warn: "#f1fa8c", kw: "#ff79c6", str: "#f1fa8c", cmt: "#6272a4"
+  },
+  "nord": {
+    bg: "#242933", paneBg: "#2e3440", gutterBg: "#272c36", gutterFg: "#616e88",
+    fg: "#d8dee9", accent: "#88c0d0", cursor: "#88c0d0", cursorText: "#2e3440",
+    sel: "rgba(76, 86, 106, 0.65)", activeLine: "rgba(255,255,255,0.03)",
+    modelineBg: "#232831", modelineFg: "#d8dee9", modelineActiveBg: "#3b4252",
+    divider: "#434c5e", miniBg: "#21252d", treeBg: "#272c36", err: "#bf616a",
+    ok: "#a3be8c", warn: "#ebcb8b", kw: "#81a1c1", str: "#a3be8c", cmt: "#616e88"
+  },
+  "gruvbox": {
+    bg: "#1d2021", paneBg: "#282828", gutterBg: "#212121", gutterFg: "#665c54",
+    fg: "#ebdbb2", accent: "#fabd2f", cursor: "#fe8019", cursorText: "#282828",
+    sel: "rgba(80, 73, 69, 0.75)", activeLine: "rgba(255,255,255,0.03)",
+    modelineBg: "#1d2021", modelineFg: "#ebdbb2", modelineActiveBg: "#3c3836",
+    divider: "#504945", miniBg: "#191b1c", treeBg: "#212121", err: "#fb4934",
+    ok: "#b8bb26", warn: "#fabd2f", kw: "#fb4934", str: "#b8bb26", cmt: "#928374"
+  },
+  "solarized-dark": {
+    bg: "#00212b", paneBg: "#002b36", gutterBg: "#00232d", gutterFg: "#586e75",
+    fg: "#93a1a1", accent: "#2aa198", cursor: "#268bd2", cursorText: "#fdf6e3",
+    sel: "rgba(7, 54, 66, 0.85)", activeLine: "rgba(255,255,255,0.03)",
+    modelineBg: "#001d26", modelineFg: "#93a1a1", modelineActiveBg: "#073642",
+    divider: "#094452", miniBg: "#001b23", treeBg: "#00232d", err: "#dc322f",
+    ok: "#859900", warn: "#b58900", kw: "#268bd2", str: "#2aa198", cmt: "#586e75"
+  },
+  "light-paper": {
+    bg: "#eaeaea", paneBg: "#f7f7f7", gutterBg: "#efefef", gutterFg: "#8a8a8a",
+    fg: "#1f2328", accent: "#0969da", cursor: "#0969da", cursorText: "#ffffff",
+    sel: "rgba(9, 105, 218, 0.18)", activeLine: "rgba(0,0,0,0.035)",
+    modelineBg: "#dcdcdc", modelineFg: "#1f2328", modelineActiveBg: "#cdd9e5",
+    divider: "#bdbdbd", miniBg: "#e4e4e4", treeBg: "#efefef", err: "#cf222e",
+    ok: "#1a7f37", warn: "#9a6700", kw: "#cf222e", str: "#0a3069", cmt: "#6e7781"
+  }
+};
+
+const FONT_LIST = [
+  'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  '"Fira Code", "JetBrains Mono", ui-monospace, monospace',
+  '"Courier New", Courier, monospace',
+  'Consolas, "Liberation Mono", monospace'
+];
+
+const config = {
+  themeName: "cyan-slate",
+  fontSize: 15,
+  fontIndex: 0,
+  showLineNumbers: true,
+  showTreemacs: false,
+  treemacsWidth: 230,
+  lineHeightMul: 1.45,
+  tabWidth: 2,
+  bgOffset: 0,
+  fgOffset: 0
+};
+
+function theme() { return THEMES[config.themeName]; }
+function charMetrics() {
+  ctx.font = `${config.fontSize}px ${FONT_LIST[config.fontIndex]}`;
+  const cw = ctx.measureText("M").width || (config.fontSize * 0.6);
+  const lh = Math.round(config.fontSize * config.lineHeightMul);
+  return { cw, lh };
+}
+
+/* =========================================================================
+   2. VIRTUAL FILE SYSTEM (VFS) — Persisted in localStorage
+   ========================================================================= */
+const VFS_KEY = "emacscanvas_vfs_v1";
+
+function defaultVfs() {
+  const now = new Date().toISOString();
+  return {
+    "/init.js": {
+      content: `// Welcome to EmacsCanvas!
+// Add custom commands right here or via M-x eval-js.
+defineCommand("insert-date", "Insert current ISO date at point.", () => {
+  insertAtCursors(new Date().toISOString().slice(0, 10));
+});
+bindKey("C-c d", "insert-date");
+`,
+      created: now, modified: now
+    },
+    "/notes.txt": {
+      content: `EmacsCanvas Quick Guide
+=======================
+C-x C-f  : Find file (virtual drive)
+C-x C-s  : Save buffer to virtual drive
+C-x d    : Open Dired file manager (sortable!)
+C-x t    : Toggle Treemacs sidebar
+C-x b    : Switch buffer
+C-x 2    : Split window vertically
+C-x 3    : Split window horizontally
+C-x 1    : Maximize current window
+C-x o    : Switch to next window
+C-c h    : Enter Hydra quick-adjust mode
+C-h k    : Describe key (shows command + code)
+C-h b    : List all key bindings
+M-x      : Run any command by name
+M-g g    : Go to line number
+C-s      : Incremental search
+M-%      : Find and replace
+M-n      : Add cursor on next line (multiple cursors)
+C-g      : Cancel / exit hydra / collapse cursors
+`,
+      created: now, modified: now
+    },
+    "/src/demo.ml": {
+      content: `(* Future OCaml + Raylib port sketch *)
+type cursor = { line : int; col : int }
+
+let clamp lo hi x =
+  max lo (min hi x)
+
+let hello () =
+  print_endline "EmacsCanvas -> OCaml + Raylib ready!"
+`,
+      created: now, modified: now
+    },
+    "/src/hello.js": {
+      content: `function greet(name) {
+  const msg = "Hello, " + name + "!";
+  console.log(msg);
+  return msg;
+}
+greet("Emacs");
+`,
+      created: now, modified: now
+    }
+  };
+}
+
+let VFS = {};
+function loadVfs() {
+  try {
+    const raw = localStorage.getItem(VFS_KEY);
+    VFS = raw ? JSON.parse(raw) : defaultVfs();
+  } catch {
+    VFS = defaultVfs();
+  }
+}
+function saveVfs() {
+  localStorage.setItem(VFS_KEY, JSON.stringify(VFS));
+}
+loadVfs();
+
+/* =========================================================================
+   3. BUFFERS, CURSORS, UNDO/REDO & KILL RING
+   ========================================================================= */
+class Buffer {
+  constructor(name, text = "", filePath = null, mode = "text") {
+    this.name = name;
+    this.lines = text.replace(/\r\n/g, "\n").split("\n");
+    if (this.lines.length === 0) this.lines = [""];
+    this.filePath = filePath;
+    this.mode = mode; // "text" | "dired" | "help" | "splash"
+    this.dirty = false;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.killRing = [];
+    this.diredSort = "name"; // "name" | "size" | "modified" | "created"
+    this.diredAsc = true;
+    this.diredRows = [];
+    this.readOnly = (mode === "dired" || mode === "help");
+  }
+  getText() { return this.lines.join("\n"); }
+  setText(text) {
+    this.lines = text.replace(/\r\n/g, "\n").split("\n");
+    if (this.lines.length === 0) this.lines = [""];
+  }
+  snapshot() {
+    return this.lines.slice();
+  }
+  pushUndo() {
+    this.undoStack.push(this.snapshot());
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+}
+
+const BUFFERS = new Map();
+const KILL_RING = [];
+
+function getOrCreateBuffer(name, text = "", filePath = null, mode = "text") {
+  if (!BUFFERS.has(name)) {
+    BUFFERS.set(name, new Buffer(name, text, filePath, mode));
+  }
+  return BUFFERS.get(name);
+}
+
+// Initial buffers
+const scratchBuf = getOrCreateBuffer("*scratch*", `// EmacsCanvas *scratch* buffer
+// Press C-h b to view all bindings, C-h k to describe any key,
+// C-x t to toggle Treemacs, C-x d for Dired, or C-c h for Hydra!
+//
+// Try: C-x 3 to split horizontally, C-x 2 vertically, drag the divider!
+`, null, "text");
+
+// Preload virtual files
+const notesBuf = getOrCreateBuffer("notes.txt", VFS["/notes.txt"].content, "/notes.txt", "text");
+
+/* =========================================================================
+   4. WINDOW LAYOUT TREE (Splits + Draggable Dividers)
+   ========================================================================= */
+class Pane {
+  constructor(buffer) {
+    this.id = "p" + Math.random().toString(36).slice(2, 8);
+    this.buffer = buffer;
+    this.cursors = [{ line: 0, col: 0 }];
+    this.mark = null; // { line, col } | null
+    this.scrollY = 0;
+    this.scrollX = 0;
+    this.rect = { x: 0, y: 0, w: 0, h: 0 };
+  }
+  primary() { return this.cursors[0]; }
+  clampCursor(c) {
+    c.line = Math.max(0, Math.min(this.buffer.lines.length - 1, c.line));
+    c.col = Math.max(0, Math.min(this.buffer.lines[c.line].length, c.col));
+    return c;
+  }
+  dedupeCursors() {
+    this.cursors.sort((a, b) => a.line - b.line || a.col - b.col);
+    const out = [];
+    for (const c of this.cursors) {
+      this.clampCursor(c);
+      if (!out.length || out[out.length - 1].line !== c.line || out[out.length - 1].col !== c.col) {
+        out.push(c);
+      }
+    }
+    this.cursors = out.length ? out : [{ line: 0, col: 0 }];
+  }
+  ensureVisible() {
+    const { cw, lh } = charMetrics();
+    const modelineH = 22;
+    const textH = Math.max(lh, this.rect.h - modelineH - 8);
+    const visibleLines = Math.max(1, Math.floor(textH / lh));
+    const p = this.primary();
+    if (p.line < this.scrollY) this.scrollY = p.line;
+    if (p.line >= this.scrollY + visibleLines) this.scrollY = p.line - visibleLines + 1;
+    const gutterW = config.showLineNumbers ? Math.max(44, (String(this.buffer.lines.length).length + 2) * cw) : 12;
+    const textW = Math.max(cw * 4, this.rect.w - gutterW - 12);
+    const visibleCols = Math.floor(textW / cw);
+    if (p.col < this.scrollX) this.scrollX = p.col;
+    if (p.col >= this.scrollX + visibleCols) this.scrollX = p.col - visibleCols + 1;
+  }
+}
+
+// Layout tree node: either { type: 'leaf', pane } or { type: 'split', dir: 'h'|'v', ratio: 0.5, a, b, barRect }
+let layoutRoot = { type: "leaf", pane: new Pane(scratchBuf) };
+let activePane = layoutRoot.pane;
+let showSplash = true;
+
+function listPanes(node = layoutRoot, out = []) {
+  if (node.type === "leaf") out.push(node.pane);
+  else { listPanes(node.a, out); listPanes(node.b, out); }
+  return out;
+}
+
+function replaceLeaf(node, targetPane, replacement) {
+  if (node.type === "leaf") return node.pane === targetPane ? replacement : node;
+  node.a = replaceLeaf(node.a, targetPane, replacement);
+  node.b = replaceLeaf(node.b, targetPane, replacement);
+  return node;
+}
+
+function splitActive(dir) {
+  // dir: 'v' = C-x 2 (top/bottom), 'h' = C-x 3 (left/right)
+  const newPane = new Pane(activePane.buffer);
+  newPane.cursors = activePane.cursors.map(c => ({ ...c }));
+  newPane.scrollY = activePane.scrollY;
+  const splitNode = {
+    type: "split", dir, ratio: 0.5,
+    a: { type: "leaf", pane: activePane },
+    b: { type: "leaf", pane: newPane },
+    barRect: { x: 0, y: 0, w: 0, h: 0 }
+  };
+  layoutRoot = replaceLeaf(layoutRoot, activePane, splitNode);
+  showSplash = false;
+  echo(dir === "v" ? "Split vertically (C-x 2)" : "Split horizontally (C-x 3)");
+}
+
+function deleteOtherWindows() {
+  layoutRoot = { type: "leaf", pane: activePane };
+  echo("Maximized active window (C-x 1)");
+}
+
+function otherWindow() {
+  const panes = listPanes();
+  const idx = panes.indexOf(activePane);
+  activePane = panes[(idx + 1) % panes.length];
+  echo(`Switched to ${activePane.buffer.name}`);
+}
+
+/* =========================================================================
+   5. ECHO / MINIBUFFER & HYDRA STATE
+   ========================================================================= */
+let echoMsg = "Welcome to EmacsCanvas — Press any key to start, or C-h b for bindings.";
+let echoColor = null;
+let hydraActive = false;
+let pendingPrefix = null; // null | "C-x" | "C-h" | "C-c" | "M-g"
+let miniPrompt = null;    // { label, initial, onSubmit }
+let describeKeyPending = false;
+const miniInput = document.getElementById("mini-input");
+
+function echo(msg, col = null) {
+  echoMsg = msg;
+  echoColor = col;
+}
+
+function openMinibuffer(label, initial, onSubmit) {
+  miniPrompt = { label, onSubmit };
+  miniInput.value = initial || "";
+  miniInput.style.display = "block";
+  const prefixPx = Math.max(120, ctx.measureText(label).width + 24);
+  miniInput.style.left = prefixPx + "px";
+  miniInput.style.width = `calc(100vw - ${prefixPx + 20}px)`;
+  miniInput.style.color = theme().accent;
+  miniInput.focus();
+}
+
+function closeMinibuffer() {
+  miniPrompt = null;
+  miniInput.style.display = "none";
+  miniInput.blur();
+}
+
+miniInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" || (e.ctrlKey && e.key.toLowerCase() === "g")) {
+    e.preventDefault();
+    closeMinibuffer();
+    echo("Quit");
+    render();
+    return;
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const val = miniInput.value;
+    const cb = miniPrompt?.onSubmit;
+    closeMinibuffer();
+    if (cb) cb(val);
+    render();
+  }
+});
+
+/* =========================================================================
+   6. DIRED (Virtual Directory Buffer)
+   ========================================================================= */
+function refreshDired(buf) {
+  const entries = Object.entries(VFS).map(([path, meta]) => ({
+    path,
+    size: meta.content.length,
+    created: meta.created,
+    modified: meta.modified
+  }));
+  const dir = buf.diredAsc ? 1 : -1;
+  entries.sort((a, b) => {
+    if (buf.diredSort === "size") return (a.size - b.size) * dir;
+    if (buf.diredSort === "created") return a.created.localeCompare(b.created) * dir;
+    if (buf.diredSort === "modified") return a.modified.localeCompare(b.modified) * dir;
+    return a.path.localeCompare(b.path) * dir;
+  });
+  buf.diredRows = entries;
+  const header = `Dired virtual drive  |  Sort: ${buf.diredSort} (${buf.diredAsc ? "asc" : "desc"})  |  [Enter] Open  [s] Cycle sort  [r] Reverse  [n] New file`;
+  const sep = "-".repeat(86);
+  const cols = `${"PERMS".padEnd(11)} ${"SIZE".padStart(7)}  ${"CREATED".padEnd(19)}  ${"MODIFIED".padEnd(19)}  NAME`;
+  const rows = entries.map(e =>
+    `-rw-r--r--  ${String(e.size).padStart(7)}  ${e.created.slice(0, 19).replace("T", " ")}  ${e.modified.slice(0, 19).replace("T", " ")}  ${e.path}`
+  );
+  buf.lines = [header, sep, cols, sep, ...rows];
+}
+
+function openDired() {
+  const buf = getOrCreateBuffer("*dired*", "", null, "dired");
+  refreshDired(buf);
+  activePane.buffer = buf;
+  activePane.cursors = [{ line: 4, col: 0 }];
+  activePane.scrollY = 0;
+  showSplash = false;
+  echo("Dired opened — Press s to cycle sort, Enter to visit file");
+}
+
+/* =========================================================================
+   7. EXTENSIBLE COMMAND REGISTRY & KEYBINDINGS
+   ========================================================================= */
+const COMMANDS = new Map();
+const BINDINGS = new Map();
+
+function defineCommand(name, doc, fn) {
+  COMMANDS.set(name, { name, doc, fn });
+}
+
+function bindKey(chord, commandName) {
+  BINDINGS.set(chord, commandName);
+}
+
+function insertAtCursors(text) {
+  const buf = activePane.buffer;
+  if (buf.readOnly) { echo("Buffer is read-only", theme().warn); return; }
+  buf.pushUndo();
+  // Process bottom-right to top-left so indices stay valid
+  const sorted = [...activePane.cursors].sort((a, b) => b.line - a.line || b.col - a.col);
+  for (const c of sorted) {
+    const line = buf.lines[c.line];
+    const parts = text.split("\n");
+    const before = line.slice(0, c.col);
+    const after = line.slice(c.col);
+    if (parts.length === 1) {
+      buf.lines[c.line] = before + parts[0] + after;
+      c.col += parts[0].length;
+    } else {
+      const inserted = [before + parts[0], ...parts.slice(1, -1), parts[parts.length - 1] + after];
+      buf.lines.splice(c.line, 1, ...inserted);
+      c.line += parts.length - 1;
+      c.col = parts[parts.length - 1].length;
+    }
+  }
+  buf.dirty = true;
+  activePane.dedupeCursors();
+  activePane.ensureVisible();
+}
+
+function deleteCharForward() {
+  const buf = activePane.buffer;
+  if (buf.readOnly) return;
+  buf.pushUndo();
+  const sorted = [...activePane.cursors].sort((a, b) => b.line - a.line || b.col - a.col);
+  for (const c of sorted) {
+    const line = buf.lines[c.line];
+    if (c.col < line.length) {
+      buf.lines[c.line] = line.slice(0, c.col) + line.slice(c.col + 1);
+    } else if (c.line < buf.lines.length - 1) {
+      buf.lines[c.line] = line + buf.lines[c.line + 1];
+      buf.lines.splice(c.line + 1, 1);
+    }
+  }
+  buf.dirty = true;
+  activePane.dedupeCursors();
+}
+
+function backspaceAtCursors() {
+  const buf = activePane.buffer;
+  if (buf.readOnly) return;
+  buf.pushUndo();
+  const sorted = [...activePane.cursors].sort((a, b) => b.line - a.line || b.col - a.col);
+  for (const c of sorted) {
+    if (c.col > 0) {
+      const line = buf.lines[c.line];
+      buf.lines[c.line] = line.slice(0, c.col - 1) + line.slice(c.col);
+      c.col--;
+    } else if (c.line > 0) {
+      const prevLen = buf.lines[c.line - 1].length;
+      buf.lines[c.line - 1] += buf.lines[c.line];
+      buf.lines.splice(c.line, 1);
+      c.line--;
+      c.col = prevLen;
+    }
+  }
+  buf.dirty = true;
+  activePane.dedupeCursors();
+  activePane.ensureVisible();
+}
+
+function getRegionRange(pane) {
+  if (!pane.mark) return null;
+  const a = pane.mark, b = pane.primary();
+  if (a.line < b.line || (a.line === b.line && a.col <= b.col)) return { start: a, end: b };
+  return { start: b, end: a };
+}
+
+function getRegionText(pane) {
+  const r = getRegionRange(pane);
+  if (!r) return "";
+  const lines = pane.buffer.lines;
+  if (r.start.line === r.end.line) return lines[r.start.line].slice(r.start.col, r.end.col);
+  const out = [lines[r.start.line].slice(r.start.col)];
+  for (let i = r.start.line + 1; i < r.end.line; i++) out.push(lines[i]);
+  out.push(lines[r.end.line].slice(0, r.end.col));
+  return out.join("\n");
+}
+
+function deleteRegion(pane) {
+  const r = getRegionRange(pane);
+  if (!r || pane.buffer.readOnly) return;
+  pane.buffer.pushUndo();
+  const lines = pane.buffer.lines;
+  if (r.start.line === r.end.line) {
+    const l = lines[r.start.line];
+    lines[r.start.line] = l.slice(0, r.start.col) + l.slice(r.end.col);
+  } else {
+    const merged = lines[r.start.line].slice(0, r.start.col) + lines[r.end.line].slice(r.end.col);
+    lines.splice(r.start.line, r.end.line - r.start.line + 1, merged);
+  }
+  pane.cursors = [{ line: r.start.line, col: r.start.col }];
+  pane.mark = null;
+  pane.buffer.dirty = true;
+}
+
+// --- Core Movement Commands ---
+defineCommand("forward-char", "Move point forward one character (C-f).", () => {
+  for (const c of activePane.cursors) {
+    const len = activePane.buffer.lines[c.line].length;
+    if (c.col < len) c.col++;
+    else if (c.line < activePane.buffer.lines.length - 1) { c.line++; c.col = 0; }
+  }
+  activePane.dedupeCursors(); activePane.ensureVisible();
+});
+defineCommand("backward-char", "Move point backward one character (C-b).", () => {
+  for (const c of activePane.cursors) {
+    if (c.col > 0) c.col--;
+    else if (c.line > 0) { c.line--; c.col = activePane.buffer.lines[c.line].length; }
+  }
+  activePane.dedupeCursors(); activePane.ensureVisible();
+});
+defineCommand("next-line", "Move point down one line (C-n).", () => {
+  for (const c of activePane.cursors) {
+    if (c.line < activePane.buffer.lines.length - 1) {
+      c.line++;
+      c.col = Math.min(c.col, activePane.buffer.lines[c.line].length);
+    }
+  }
+  activePane.dedupeCursors(); activePane.ensureVisible();
+});
+defineCommand("previous-line", "Move point up one line (C-p).", () => {
+  for (const c of activePane.cursors) {
+    if (c.line > 0) {
+      c.line--;
+      c.col = Math.min(c.col, activePane.buffer.lines[c.line].length);
+    }
+  }
+  activePane.dedupeCursors(); activePane.ensureVisible();
+});
+defineCommand("beginning-of-line", "Move point to start of line (C-a).", () => {
+  for (const c of activePane.cursors) c.col = 0;
+  activePane.ensureVisible();
+});
+defineCommand("end-of-line", "Move point to end of line (C-e).", () => {
+  for (const c of activePane.cursors) c.col = activePane.buffer.lines[c.line].length;
+  activePane.ensureVisible();
+});
+defineCommand("forward-word", "Move point forward one word (M-f).", () => {
+  for (const c of activePane.cursors) {
+    const l = activePane.buffer.lines[c.line];
+    let i = c.col;
+    while (i < l.length && !/\w/.test(l[i])) i++;
+    while (i < l.length && /\w/.test(l[i])) i++;
+    c.col = i;
+  }
+  activePane.ensureVisible();
+});
+defineCommand("backward-word", "Move point backward one word (M-b).", () => {
+  for (const c of activePane.cursors) {
+    const l = activePane.buffer.lines[c.line];
+    let i = c.col;
+    while (i > 0 && !/\w/.test(l[i - 1])) i--;
+    while (i > 0 && /\w/.test(l[i - 1])) i--;
+    c.col = i;
+  }
+  activePane.ensureVisible();
+});
+defineCommand("beginning-of-buffer", "Jump to start of buffer (M-<).", () => {
+  activePane.cursors = [{ line: 0, col: 0 }]; activePane.ensureVisible();
+});
+defineCommand("end-of-buffer", "Jump to end of buffer (M->).", () => {
+  const last = activePane.buffer.lines.length - 1;
+  activePane.cursors = [{ line: last, col: activePane.buffer.lines[last].length }];
+  activePane.ensureVisible();
+});
+defineCommand("scroll-up-command", "Page down (C-v).", () => {
+  const { lh } = charMetrics();
+  const step = Math.max(1, Math.floor((activePane.rect.h - 30) / lh) - 2);
+  activePane.primary().line = Math.min(activePane.buffer.lines.length - 1, activePane.primary().line + step);
+  activePane.clampCursor(activePane.primary()); activePane.ensureVisible();
+});
+defineCommand("scroll-down-command", "Page up (M-v).", () => {
+  const { lh } = charMetrics();
+  const step = Math.max(1, Math.floor((activePane.rect.h - 30) / lh) - 2);
+  activePane.primary().line = Math.max(0, activePane.primary().line - step);
+  activePane.clampCursor(activePane.primary()); activePane.ensureVisible();
+});
+
+// --- Editing, Kill Ring, Undo/Redo ---
+defineCommand("delete-char", "Delete character under point (C-d).", deleteCharForward);
+defineCommand("kill-line", "Kill to end of line and push to kill ring (C-k).", () => {
+  const buf = activePane.buffer;
+  if (buf.readOnly) return;
+  buf.pushUndo();
+  const c = activePane.primary();
+  const line = buf.lines[c.line];
+  if (c.col < line.length) {
+    KILL_RING.push(line.slice(c.col));
+    buf.lines[c.line] = line.slice(0, c.col);
+  } else if (c.line < buf.lines.length - 1) {
+    KILL_RING.push("\n");
+    buf.lines[c.line] = line + buf.lines[c.line + 1];
+    buf.lines.splice(c.line + 1, 1);
+  }
+  buf.dirty = true;
+});
+defineCommand("set-mark-command", "Set mark for selection (C-Space).", () => {
+  activePane.mark = { ...activePane.primary() };
+  echo("Mark set");
+});
+defineCommand("kill-region", "Cut selected region to kill ring (C-w).", () => {
+  if (!activePane.mark) { echo("No mark set", theme().warn); return; }
+  KILL_RING.push(getRegionText(activePane));
+  deleteRegion(activePane);
+  echo("Killed region");
+});
+defineCommand("kill-ring-save", "Copy selected region to kill ring (M-w).", () => {
+  if (!activePane.mark) { echo("No mark set", theme().warn); return; }
+  KILL_RING.push(getRegionText(activePane));
+  activePane.mark = null;
+  echo("Copied region to kill ring");
+});
+defineCommand("yank", "Paste most recent kill ring entry (C-y).", () => {
+  if (!KILL_RING.length) { echo("Kill ring empty", theme().warn); return; }
+  insertAtCursors(KILL_RING[KILL_RING.length - 1]);
+  echo("Yanked");
+});
+defineCommand("undo", "Undo last buffer change (C-/ or C-_).", () => {
+  const buf = activePane.buffer;
+  if (!buf.undoStack.length) { echo("No further undo information"); return; }
+  buf.redoStack.push(buf.snapshot());
+  buf.lines = buf.undoStack.pop();
+  activePane.dedupeCursors();
+  echo("Undo!");
+});
+defineCommand("redo", "Redo last undone change (C-S-/).", () => {
+  const buf = activePane.buffer;
+  if (!buf.redoStack.length) { echo("No further redo information"); return; }
+  buf.undoStack.push(buf.snapshot());
+  buf.lines = buf.redoStack.pop();
+  activePane.dedupeCursors();
+  echo("Redo!");
+});
+
+// --- Multiple Cursors ---
+defineCommand("mc-mark-next-line", "Add a cursor on the next line (M-n).", () => {
+  const last = activePane.cursors[activePane.cursors.length - 1];
+  if (last.line < activePane.buffer.lines.length - 1) {
+    activePane.cursors.push({ line: last.line + 1, col: Math.min(last.col, activePane.buffer.lines[last.line + 1].length) });
+    activePane.dedupeCursors();
+    echo(`${activePane.cursors.length} cursors active`);
+  }
+});
+defineCommand("mc-mark-prev-line", "Add a cursor on the previous line (M-p).", () => {
+  const first = activePane.cursors[0];
+  if (first.line > 0) {
+    activePane.cursors.push({ line: first.line - 1, col: Math.min(first.col, activePane.buffer.lines[first.line - 1].length) });
+    activePane.dedupeCursors();
+    echo(`${activePane.cursors.length} cursors active`);
+  }
+});
+
+// --- Search, Replace, Goto Line ---
+defineCommand("goto-line", "Jump to a specific line number (M-g g).", () => {
+  openMinibuffer("Goto line: ", "", (val) => {
+    const n = parseInt(val, 10);
+    if (!Number.isNaN(n) && n >= 1) {
+      activePane.cursors = [{ line: Math.min(activePane.buffer.lines.length - 1, n - 1), col: 0 }];
+      activePane.ensureVisible();
+      echo(`Line ${activePane.primary().line + 1}`);
+    }
+  });
+});
+defineCommand("isearch-forward", "Search forward for text (C-s).", () => {
+  openMinibuffer("I-search: ", "", (query) => {
+    if (!query) return;
+    const lines = activePane.buffer.lines;
+    const p = activePane.primary();
+    for (let li = p.line; li < lines.length; li++) {
+      const start = li === p.line ? p.col + 1 : 0;
+      const hit = lines[li].indexOf(query, start);
+      if (hit !== -1) {
+        activePane.cursors = [{ line: li, col: hit }];
+        activePane.mark = { line: li, col: hit + query.length };
+        activePane.ensureVisible();
+        echo(`Found "${query}" at line ${li + 1}`);
+        return;
+      }
+    }
+    echo(`Failing I-search: "${query}"`, theme().warn);
+  });
+});
+defineCommand("query-replace", "Find and replace all occurrences (M-%).", () => {
+  openMinibuffer("Replace: ", "", (from) => {
+    if (!from) return;
+    openMinibuffer(`Replace "${from}" with: `, "", (to) => {
+      const buf = activePane.buffer;
+      if (buf.readOnly) return;
+      buf.pushUndo();
+      let count = 0;
+      buf.lines = buf.lines.map(l => {
+        const parts = l.split(from);
+        count += parts.length - 1;
+        return parts.join(to);
+      });
+      if (count) buf.dirty = true;
+      echo(`Replaced ${count} occurrence(s)`);
+    });
+  });
+});
+
+
+
+// --- Files, Buffers, Dired, Treemacs ---
+defineCommand("find-file", "Visit or create a file on the virtual drive (C-x C-f).", () => {
+  openMinibuffer("Find file (VFS): ", "/", (path) => {
+    const clean = path.trim().startsWith("/") ? path.trim() : "/" + path.trim();
+    if (!VFS[clean]) {
+      const now = new Date().toISOString();
+      VFS[clean] = { content: "", created: now, modified: now };
+      saveVfs();
+    }
+    const name = clean.split("/").pop() || clean;
+    const buf = getOrCreateBuffer(name, VFS[clean].content, clean, "text");
+    activePane.buffer = buf;
+    activePane.cursors = [{ line: 0, col: 0 }];
+    activePane.scrollY = 0;
+    showSplash = false;
+    echo(`Visited ${clean}`);
+  });
+});
+defineCommand("save-buffer", "Save current buffer to virtual drive (C-x C-s).", () => {
+  const buf = activePane.buffer;
+  if (!buf.filePath) {
+    COMMANDS.get("find-file").fn();
+    return;
+  }
+  const now = new Date().toISOString();
+  if (!VFS[buf.filePath]) VFS[buf.filePath] = { content: "", created: now, modified: now };
+  VFS[buf.filePath].content = buf.getText();
+  VFS[buf.filePath].modified = now;
+  buf.dirty = false;
+  saveVfs();
+  echo(`Saved ${buf.filePath} (${buf.getText().length} bytes)`, theme().ok);
+});
+defineCommand("switch-to-buffer", "Switch buffer by name (C-x b).", () => {
+  const names = [...BUFFERS.keys()].join(", ");
+  openMinibuffer(`Switch buffer (${names}): `, "", (name) => {
+    const b = BUFFERS.get(name.trim()) || getOrCreateBuffer(name.trim());
+    activePane.buffer = b;
+    activePane.cursors = [{ line: 0, col: 0 }];
+    showSplash = false;
+    echo(`Buffer: ${b.name}`);
+  });
+});
+defineCommand("dired", "Open virtual directory listing with sorting (C-x d).", openDired);
+defineCommand("treemacs", "Toggle Treemacs file viewer sidebar (C-x t).", () => {
+  config.showTreemacs = !config.showTreemacs;
+  echo(config.showTreemacs ? "Treemacs opened" : "Treemacs closed");
+});
+
+// --- Windows ---
+defineCommand("split-window-below", "Split window vertically (C-x 2).", () => splitActive("v"));
+defineCommand("split-window-right", "Split window horizontally (C-x 3).", () => splitActive("h"));
+defineCommand("delete-other-windows", "Maximize active window (C-x 1).", deleteOtherWindows);
+defineCommand("other-window", "Move focus to next window (C-x o).", otherWindow);
+
+// --- Help, Hydra, M-x, Eval JS ---
+defineCommand("describe-bindings", "Open buffer listing all key bindings (C-h b).", () => {
+  const rows = ["EmacsCanvas Key Bindings", "=".repeat(56), ""];
+  for (const [chord, cmdName] of BINDINGS.entries()) {
+    const c = COMMANDS.get(cmdName);
+    rows.push(`${chord.padEnd(14)} ${cmdName.padEnd(24)} ${c ? c.doc : ""}`);
+  }
+  const buf = getOrCreateBuffer("*Help*", "", null, "help");
+  buf.lines = rows;
+  activePane.buffer = buf;
+  activePane.cursors = [{ line: 0, col: 0 }];
+  activePane.scrollY = 0;
+  showSplash = false;
+  echo("Showing *Help* bindings");
+});
+defineCommand("describe-key", "Press any key chord to see its bound command & source (C-h k).", () => {
+  describeKeyPending = true;
+  echo("Describe key: press any key chord...", theme().accent);
+});
+defineCommand("hydra-appearance", "Enter Hydra mode for live font/theme/color tweaks (C-c h).", () => {
+  hydraActive = true;
+  echo("HYDRA: [+/-] font size  [f] font  [t] theme  [l] line nums  [q/C-g] quit", theme().warn);
+});
+defineCommand("execute-extended-command", "Run any command by name (M-x).", () => {
+  openMinibuffer("M-x ", "", (name) => {
+    const cmd = COMMANDS.get(name.trim());
+    if (cmd) cmd.fn();
+    else echo(`No command: ${name}`, theme().err);
+  });
+});
+defineCommand("eval-js", "Evaluate arbitrary JavaScript to extend the editor live.", () => {
+  openMinibuffer("Eval JS: ", "", (code) => {
+    try {
+      const res = (0, eval)(code);
+      echo(`=> ${String(res)}`, theme().ok);
+    } catch (err) {
+      echo(`Error: ${err.message}`, theme().err);
+    }
+  });
+});
+defineCommand("keyboard-quit", "Cancel pending prefix, hydra, mark, or extra cursors (C-g).", () => {
+  pendingPrefix = null;
+  hydraActive = false;
+  describeKeyPending = false;
+  activePane.mark = null;
+  activePane.cursors = [activePane.primary()];
+  echo("Quit");
+});
+
+// --- Default Bindings ---
+bindKey("C-f", "forward-char");
+bindKey("C-b", "backward-char");
+bindKey("C-n", "next-line");
+bindKey("C-p", "previous-line");
+bindKey("C-a", "beginning-of-line");
+bindKey("C-e", "end-of-line");
+bindKey("M-f", "forward-word");
+bindKey("M-b", "backward-word");
+bindKey("M-<", "beginning-of-buffer");
+bindKey("M->", "end-of-buffer");
+bindKey("C-v", "scroll-up-command");
+bindKey("M-v", "scroll-down-command");
+bindKey("C-d", "delete-char");
+bindKey("C-k", "kill-line");
+bindKey("C-Space", "set-mark-command");
+bindKey("C-w", "kill-region");
+bindKey("M-w", "kill-ring-save");
+bindKey("C-y", "yank");
+bindKey("C-/", "undo");
+bindKey("C-_", "undo");
+bindKey("C-s", "isearch-forward");
+bindKey("M-%", "query-replace");
+bindKey("M-g g", "goto-line");
+bindKey("M-n", "mc-mark-next-line");
+bindKey("M-p", "mc-mark-prev-line");
+bindKey("M-x", "execute-extended-command");
+bindKey("C-g", "keyboard-quit");
+bindKey("C-x 2", "split-window-below");
+bindKey("C-x 3", "split-window-right");
+bindKey("C-x 1", "delete-other-windows");
+bindKey("C-x o", "other-window");
+bindKey("C-x b", "switch-to-buffer");
+bindKey("C-x C-f", "find-file");
+bindKey("C-x C-s", "save-buffer");
+bindKey("C-x d", "dired");
+bindKey("C-x t", "treemacs");
+bindKey("C-h b", "describe-bindings");
+bindKey("C-h k", "describe-key");
+bindKey("C-c h", "hydra-appearance");
+
+/* =========================================================================
+   8. INPUT NORMALIZATION & DISPATCH
+   ========================================================================= */
+function eventToChord(e) {
+  if (e.key === "Control" || e.key === "Alt" || e.key === "Shift" || e.key === "Meta") return null;
+  let k = e.key;
+  if (k === " ") k = "Space";
+  const parts = [];
+  if (e.ctrlKey) parts.push("C");
+  if (e.altKey) parts.push("M");
+  parts.push(k.length === 1 && !e.shiftKey ? k.toLowerCase() : k);
+  return parts.join("-");
+}
+
+window.addEventListener("keydown", (e) => {
+  if (miniPrompt) return;
+
+  const chord = eventToChord(e);
+  if (!chord) return;
+
+  if (showSplash) {
+    showSplash = false;
+    e.preventDefault();
+    render();
+    return;
+  }
+
+  // Describe-key interception
+  if (describeKeyPending) {
+    e.preventDefault();
+    describeKeyPending = false;
+    const cmdName = BINDINGS.get(chord) || (pendingPrefix ? BINDINGS.get(pendingPrefix + " " + chord) : null);
+    pendingPrefix = null;
+    if (cmdName) {
+      const cmd = COMMANDS.get(cmdName);
+      const buf = getOrCreateBuffer("*Help*", "", null, "help");
+      buf.lines = [
+        `${chord} runs the command ${cmdName}`,
+        "=".repeat(56),
+        "",
+        cmd.doc,
+        "",
+        "Source:",
+        cmd.fn.toString()
+      ];
+      activePane.buffer = buf;
+      activePane.cursors = [{ line: 0, col: 0 }];
+      echo(`${chord} -> ${cmdName}`);
+    } else {
+      echo(`${chord} is undefined`, theme().warn);
+    }
+    render();
+    return;
+  }
+
+  // Hydra mode
+  if (hydraActive) {
+    e.preventDefault();
+    const themeKeys = Object.keys(THEMES);
+    if (e.key === "+" || e.key === "=") {
+      config.fontSize = Math.min(32, config.fontSize + 1);
+      echo(`HYDRA: fontSize = ${config.fontSize}px`, theme().warn);
+    } else if (e.key === "-") {
+      config.fontSize = Math.max(10, config.fontSize - 1);
+      echo(`HYDRA: fontSize = ${config.fontSize}px`, theme().warn);
+    } else if (e.key === "f") {
+      config.fontIndex = (config.fontIndex + 1) % FONT_LIST.length;
+      echo(`HYDRA: font switched`, theme().warn);
+    } else if (e.key === "t") {
+      const i = (themeKeys.indexOf(config.themeName) + 1) % themeKeys.length;
+      config.themeName = themeKeys[i];
+      echo(`HYDRA: theme = ${config.themeName}`, theme().warn);
+    } else if (e.key === "l") {
+      config.showLineNumbers = !config.showLineNumbers;
+      echo(`HYDRA: lineNumbers = ${config.showLineNumbers}`, theme().warn);
+    } else if (e.key === "q" || chord === "C-g" || e.key === "Escape") {
+      hydraActive = false;
+      echo("Exited Hydra");
+    }
+    render();
+    return;
+  }
+
+  // Prefix handling
+  if (pendingPrefix) {
+    e.preventDefault();
+    const full = pendingPrefix + " " + chord;
+    pendingPrefix = null;
+    if (chord === "C-g") { echo("Quit"); render(); return; }
+    const cmdName = BINDINGS.get(full);
+    if (cmdName) COMMANDS.get(cmdName).fn();
+    else echo(`${full} is undefined`, theme().warn);
+    render();
+    return;
+  }
+
+  if (chord === "C-x" || chord === "C-h" || chord === "C-c" || chord === "M-g") {
+    e.preventDefault();
+    pendingPrefix = chord;
+    echo(`${chord}-`, theme().accent);
+    render();
+    return;
+  }
+
+  // Dired special keys
+  if (activePane.buffer.mode === "dired") {
+    const buf = activePane.buffer;
+    if (e.key === "s") {
+      e.preventDefault();
+      const modes = ["name", "size", "modified", "created"];
+      buf.diredSort = modes[(modes.indexOf(buf.diredSort) + 1) % modes.length];
+      refreshDired(buf); echo(`Dired sort: ${buf.diredSort}`); render(); return;
+    }
+    if (e.key === "r") {
+      e.preventDefault();
+      buf.diredAsc = !buf.diredAsc;
+      refreshDired(buf); echo(`Dired order: ${buf.diredAsc ? "asc" : "desc"}`); render(); return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const row = buf.diredRows[activePane.primary().line - 4];
+      if (row) {
+        const name = row.path.split("/").pop();
+        const fbuf = getOrCreateBuffer(name, VFS[row.path].content, row.path, "text");
+        activePane.buffer = fbuf;
+        activePane.cursors = [{ line: 0, col: 0 }];
+        echo(`Opened ${row.path}`);
+      }
+      render(); return;
+    }
+    if (e.key === "n") { e.preventDefault(); COMMANDS.get("find-file").fn(); render(); return; }
+  }
+
+  // Arrow keys
+  if (e.key === "ArrowRight") { e.preventDefault(); COMMANDS.get("forward-char").fn(); render(); return; }
+  if (e.key === "ArrowLeft") { e.preventDefault(); COMMANDS.get("backward-char").fn(); render(); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); COMMANDS.get("next-line").fn(); render(); return; }
+  if (e.key === "ArrowUp") { e.preventDefault(); COMMANDS.get("previous-line").fn(); render(); return; }
+
+  // Standard editing keys
+  if (e.key === "Backspace") { e.preventDefault(); backspaceAtCursors(); render(); return; }
+  if (e.key === "Enter") { e.preventDefault(); insertAtCursors("\n"); render(); return; }
+  if (e.key === "Tab") { e.preventDefault(); insertAtCursors(" ".repeat(config.tabWidth)); render(); return; }
+  if (e.key === "Escape") { e.preventDefault(); COMMANDS.get("keyboard-quit").fn(); render(); return; }
+
+  // Bound Emacs chords
+  const cmdName = BINDINGS.get(chord);
+  if (cmdName) {
+    e.preventDefault();
+    COMMANDS.get(cmdName).fn();
+    render();
+    return;
+  }
+
+  // Printable character
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) {
+    e.preventDefault();
+    insertAtCursors(e.key);
+    render();
+  }
+}, { passive: false });
+
+/* =========================================================================
+   9. MOUSE INTERACTION (Focus pane, Drag dividers, Treemacs click)
+   ========================================================================= */
+let draggingSplit = null;
+
+function findSplitAt(node, mx, my) {
+  if (node.type === "leaf") return null;
+  const b = node.barRect;
+  if (mx >= b.x - 4 && mx <= b.x + b.w + 4 && my >= b.y - 4 && my <= b.y + b.h + 4) return node;
+  return findSplitAt(node.a, mx, my) || findSplitAt(node.b, mx, my);
+}
+
+canvasEl.addEventListener("mousedown", (e) => {
+  const mx = e.clientX, my = e.clientY;
+  if (showSplash) { showSplash = false; render(); return; }
+
+  // Treemacs click
+  if (config.showTreemacs && mx < config.treemacsWidth) {
+    const { lh } = charMetrics();
+    const rowIdx = Math.floor((my - 36) / (lh + 4));
+    const files = Object.keys(VFS).sort();
+    if (rowIdx >= 0 && rowIdx < files.length) {
+      const path = files[rowIdx];
+      const name = path.split("/").pop();
+      activePane.buffer = getOrCreateBuffer(name, VFS[path].content, path, "text");
+      activePane.cursors = [{ line: 0, col: 0 }];
+      echo(`Visited ${path}`);
+      render();
+    }
+    return;
+  }
+
+  // Divider drag start
+  const split = findSplitAt(layoutRoot, mx, my);
+  if (split) { draggingSplit = split; return; }
+
+  // Pane click & cursor placement
+  for (const p of listPanes()) {
+    const r = p.rect;
+    if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+      activePane = p;
+      const { cw, lh } = charMetrics();
+      const gutterW = config.showLineNumbers ? Math.max(44, (String(p.buffer.lines.length).length + 2) * cw) : 12;
+      const line = Math.max(0, Math.min(p.buffer.lines.length - 1, p.scrollY + Math.floor((my - r.y - 4) / lh)));
+      const col = Math.max(0, Math.min(p.buffer.lines[line].length, p.scrollX + Math.round((mx - r.x - gutterW) / cw)));
+      p.cursors = [{ line, col }];
+      p.mark = null;
+      render();
+      return;
+    }
+  }
+});
+
+window.addEventListener("mousemove", (e) => {
+  if (draggingSplit) {
+    const b = draggingSplit.bounds;
+    if (draggingSplit.dir === "h") {
+      draggingSplit.ratio = Math.max(0.15, Math.min(0.85, (e.clientX - b.x) / b.w));
+    } else {
+      draggingSplit.ratio = Math.max(0.15, Math.min(0.85, (e.clientY - b.y) / b.h));
+    }
+    render();
+    return;
+  }
+  const split = findSplitAt(layoutRoot, e.clientX, e.clientY);
+  if (split) canvas.style.cursor = split.dir === "h" ? "col-resize" : "row-resize";
+  else if (config.showTreemacs && e.clientX < config.treemacsWidth) canvas.style.cursor = "pointer";
+  else canvas.style.cursor = "text";
+});
+
+window.addEventListener("mouseup", () => { draggingSplit = null; });
+
+/* =========================================================================
+   10. CANVAS RENDERER (Splash logo, Treemacs, Panes, Modeline, Minibuffer)
+   ========================================================================= */
+
+function resizeCanvas() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvasEl.width = Math.floor(window.innerWidth * dpr);
+  canvasEl.height = Math.floor(window.innerHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render();
+}
+window.addEventListener("resize", resizeCanvas);
+
+function computeLayout(node, x, y, w, h) {
+  if (node.type === "leaf") {
+    node.pane.rect = { x, y, w, h };
+    return;
+  }
+  node.bounds = { x, y, w, h };
+  const barSize = 4;
+  if (node.dir === "h") {
+    const wA = Math.floor((w - barSize) * node.ratio);
+    node.barRect = { x: x + wA, y, w: barSize, h };
+    computeLayout(node.a, x, y, wA, h);
+    computeLayout(node.b, x + wA + barSize, y, w - wA - barSize, h);
+  } else {
+    const hA = Math.floor((h - barSize) * node.ratio);
+    node.barRect = { x, y: y + hA, w, h: barSize };
+    computeLayout(node.a, x, y, w, hA);
+    computeLayout(node.b, x, y + hA + barSize, w, h - hA - barSize);
+  }
+}
+
+function drawSplash(w, h) {
+  const t = theme();
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle grid
+  ctx.strokeStyle = "rgba(255,255,255,0.03)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+  const cx = w / 2, cy = h / 2 - 42;
+  // Stylized Emacs badge
+  ctx.save();
+  ctx.shadowColor = t.accent;
+  ctx.shadowBlur = 28;
+  ctx.fillStyle = "#4b3b8c";
+  ctx.beginPath();
+  ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = t.accent;
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#fff";
+  ctx.font = `italic bold 70px Georgia, serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("E", cx - 2, cy + 4);
+  ctx.restore();
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = t.fg;
+  ctx.font = `bold 24px ${FONT_LIST[config.fontIndex]}`;
+  ctx.fillText("EmacsCanvas", cx, cy + 92);
+
+  ctx.fillStyle = t.accent;
+  ctx.font = `14px ${FONT_LIST[config.fontIndex]}`;
+  ctx.fillText("Press any key or click to open *scratch*", cx, cy + 124);
+
+  ctx.fillStyle = t.gutterFg;
+  ctx.font = `13px ${FONT_LIST[config.fontIndex]}`;
+  ctx.fillText("C-x t Treemacs  |  C-x d Dired  |  C-x 2/3 Split  |  C-h b Help  |  C-c h Hydra", cx, cy + 156);
+  ctx.textAlign = "left";
+}
+
+function drawTreemacs(h, miniH) {
+  const t = theme();
+  const tw = config.treemacsWidth;
+  const { lh } = charMetrics();
+  ctx.fillStyle = t.treeBg;
+  ctx.fillRect(0, 0, tw, h - miniH);
+  ctx.strokeStyle = t.divider;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(tw - 0.5, 0); ctx.lineTo(tw - 0.5, h - miniH); ctx.stroke();
+
+  ctx.fillStyle = t.accent;
+  ctx.font = `bold 12px ${FONT_LIST[config.fontIndex]}`;
+  ctx.fillText("TREEMACS (VFS)", 12, 22);
+
+  const files = Object.keys(VFS).sort();
+  ctx.font = `${Math.max(12, config.fontSize - 1)}px ${FONT_LIST[config.fontIndex]}`;
+  files.forEach((f, i) => {
+    const y = 36 + i * (lh + 4);
+    const active = activePane.buffer.filePath === f;
+    if (active) {
+      ctx.fillStyle = t.sel;
+      ctx.fillRect(6, y, tw - 12, lh + 2);
+    }
+    ctx.fillStyle = active ? t.accent : t.fg;
+    ctx.fillText(f, 12, y + lh * 0.78);
+  });
+}
+
+function drawPane(pane) {
+  const t = theme();
+  const r = pane.rect;
+  const buf = pane.buffer;
+  const { cw, lh } = charMetrics();
+  const modelineH = 22;
+  const isActive = pane === activePane;
+  const gutterW = config.showLineNumbers ? Math.max(44, (String(buf.lines.length).length + 2) * cw) : 12;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+
+  // Background
+  ctx.fillStyle = t.paneBg;
+  ctx.fillRect(r.x, r.y, r.w, r.h - modelineH);
+  if (config.showLineNumbers) {
+    ctx.fillStyle = t.gutterBg;
+    ctx.fillRect(r.x, r.y, gutterW - 6, r.h - modelineH);
+  }
+
+  const maxLines = Math.ceil((r.h - modelineH) / lh);
+  const startL = pane.scrollY;
+  const endL = Math.min(buf.lines.length, startL + maxLines + 1);
+  const reg = isActive ? getRegionRange(pane) : null;
+
+  ctx.font = `${config.fontSize}px ${FONT_LIST[config.fontIndex]}`;
+  ctx.textBaseline = "top";
+
+  for (let li = startL; li < endL; li++) {
+    const y = r.y + 4 + (li - startL) * lh;
+    if (isActive && li === pane.primary().line) {
+      ctx.fillStyle = t.activeLine;
+      ctx.fillRect(r.x, y, r.w, lh);
+    }
+
+    // Selection highlight
+    if (reg && li >= reg.start.line && li <= reg.end.line) {
+      const c0 = li === reg.start.line ? reg.start.col : 0;
+      const c1 = li === reg.end.line ? reg.end.col : buf.lines[li].length + 1;
+      const sx = r.x + gutterW + (c0 - pane.scrollX) * cw;
+      const sw = Math.max(cw * 0.5, (c1 - c0) * cw);
+      ctx.fillStyle = t.sel;
+      ctx.fillRect(sx, y, sw, lh);
+    }
+
+    // Line number
+    if (config.showLineNumbers) {
+      ctx.fillStyle = (isActive && li === pane.primary().line) ? t.accent : t.gutterFg;
+      const numStr = String(li + 1);
+      ctx.fillText(numStr, r.x + gutterW - 12 - numStr.length * cw, y + 2);
+    }
+
+    // Line text
+    const lineText = buf.lines[li].slice(pane.scrollX);
+    ctx.fillStyle = t.fg;
+    ctx.fillText(lineText, r.x + gutterW, y + 2);
+  }
+
+  // Cursors (multiple cursors supported)
+  for (const c of pane.cursors) {
+    if (c.line >= startL && c.line < endL) {
+      const cx = r.x + gutterW + (c.col - pane.scrollX) * cw;
+      const cy = r.y + 4 + (c.line - startL) * lh;
+      if (isActive) {
+        ctx.fillStyle = t.cursor;
+        ctx.fillRect(cx, cy, Math.max(2, cw), lh - 1);
+        const ch = buf.lines[c.line][c.col] || "";
+        if (ch) {
+          ctx.fillStyle = t.cursorText;
+          ctx.fillText(ch, cx, cy + 2);
+        }
+      } else {
+        ctx.strokeStyle = t.cursor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx + 0.5, cy + 0.5, cw, lh - 1);
+      }
+    }
+  }
+
+  // Modeline
+  const my = r.y + r.h - modelineH;
+  ctx.fillStyle = isActive ? t.modelineActiveBg : t.modelineBg;
+  ctx.fillRect(r.x, my, r.w, modelineH);
+  ctx.fillStyle = isActive ? t.accent : t.modelineFg;
+  ctx.font = `12px ${FONT_LIST[config.fontIndex]}`;
+  const modFlag = buf.dirty ? "**" : "--";
+  const p = pane.primary();
+  const mcTag = pane.cursors.length > 1 ? ` [${pane.cursors.length}C]` : "";
+  const leftText = ` -U:${modFlag}  ${buf.name}  (${buf.mode})  L${p.line + 1}:C${p.col + 1}${mcTag}`;
+  ctx.fillText(leftText, r.x + 4, my + 4);
+  ctx.restore();
+}
+
+function drawDividers(node) {
+  if (node.type === "leaf") return;
+  ctx.fillStyle = theme().divider;
+  const b = node.barRect;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  drawDividers(node.a);
+  drawDividers(node.b);
+}
+
+function render() {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (showSplash) { drawSplash(w, h); return; }
+
+  const t = theme();
+  const miniH = 26;
+  const startX = config.showTreemacs ? config.treemacsWidth : 0;
+
+  ctx.fillStyle = t.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  computeLayout(layoutRoot, startX, 0, w - startX, h - miniH);
+  for (const p of listPanes()) drawPane(p);
+  drawDividers(layoutRoot);
+  if (config.showTreemacs) drawTreemacs(h, miniH);
+
+  // Minibuffer / echo area
+  ctx.fillStyle = t.miniBg;
+  ctx.fillRect(0, h - miniH, w, miniH);
+  ctx.strokeStyle = t.divider;
+  ctx.beginPath(); ctx.moveTo(0, h - miniH + 0.5); ctx.lineTo(w, h - miniH + 0.5); ctx.stroke();
+
+  ctx.font = `13px ${FONT_LIST[config.fontIndex]}`;
+  ctx.fillStyle = miniPrompt ? t.accent : (echoColor || t.fg);
+  ctx.textBaseline = "middle";
+  ctx.fillText(miniPrompt ? miniPrompt.label : echoMsg, 10, h - miniH / 2 + 1);
+}
+
+resizeCanvas();
+</script>
+</body>
+</html>
+
